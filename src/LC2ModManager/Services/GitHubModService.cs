@@ -199,7 +199,8 @@ public static class GitHubModService
         GitHubReleaseInfo? release,
         CuratedGitHubMod? curated = null,
         string? resolvedCoverUrl = null,
-        Lc2ModManifest? manifest = null)
+        Lc2ModManifest? manifest = null,
+        int? stars = null)
     {
         var parts = repoSlug.Split('/', 2);
         var ownerFallback = parts.Length > 0 ? parts[0] : string.Empty;
@@ -274,6 +275,8 @@ public static class GitHubModService
             PictureUrl = coverUrl,
             UpdatedAt = release?.PublishedAt ?? default,
             Downloads = release?.TotalDownloads ?? 0,
+            Endorsements = stars ?? 0,
+            HasGitHubStars = stars.HasValue,
             ReleaseHtmlUrl = !string.IsNullOrWhiteSpace(release?.HtmlUrl) ? release!.HtmlUrl : GetRepoUrl(repoSlug),
             DirectDownloadUrl = release?.AssetDownloadUrl ?? string.Empty,
             DirectAssetName = release?.AssetName ?? string.Empty,
@@ -311,35 +314,130 @@ public static class GitHubModService
             }
         }
 
-        var result = new List<OnlineModInfo>();
-        foreach (var slug in orderedSlugs)
+        var tasks = orderedSlugs.Select(async slug =>
         {
             curatedMap.TryGetValue(slug, out var curated);
-            GitHubReleaseInfo? release = null;
-            try
-            {
-                release = await FetchLatestReleaseAsync(slug, ct);
-            }
-            catch
-            {
-                // Graceful fallback on network error, 404, or GitHub API rate limit
-            }
+            using var repoCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            repoCts.CancelAfter(TimeSpan.FromSeconds(8));
+            var rct = repoCts.Token;
 
-            var (manifest, manifestBranch) = await ModManifestService.TryFetchRemoteGitHubManifestAsync(Http, slug, ct);
+            var releaseTask = Task.Run(async () =>
+            {
+                try { return await FetchLatestReleaseAsync(slug, rct); }
+                catch { return (GitHubReleaseInfo?)null; }
+            }, rct);
 
-            string? coverUrl = ModManifestService.ResolveCoverUrl(manifest?.Cover, slug, manifestBranch);
+            var manifestTask = Task.Run(async () =>
+            {
+                try { return await ModManifestService.TryFetchRemoteGitHubManifestAsync(Http, slug, rct); }
+                catch { return ((Lc2ModManifest?)null, string.Empty); }
+            }, rct);
+
+            var starsTask = Task.Run(async () =>
+            {
+                try { return await FetchRepoStarsAsync(slug, rct); }
+                catch { return (int?)null; }
+            }, rct);
+
+            await Task.WhenAll(releaseTask, manifestTask, starsTask);
+
+            var release = releaseTask.Status == TaskStatus.RanToCompletion ? releaseTask.Result : null;
+            var (manifest, manifestBranch) = manifestTask.Status == TaskStatus.RanToCompletion
+                ? manifestTask.Result
+                : (null, null);
+            var resolvedBranch = string.IsNullOrWhiteSpace(manifestBranch) ? "main" : manifestBranch;
+            var stars = starsTask.Status == TaskStatus.RanToCompletion ? starsTask.Result : null;
+
+            string? coverUrl = ModManifestService.ResolveCoverUrl(manifest?.Cover, slug, resolvedBranch);
             if (string.IsNullOrWhiteSpace(coverUrl) && (curated == null || !curated.LinkedNexusModId.HasValue))
             {
-                coverUrl = await ResolveRepoCoverUrlAsync(slug, release?.Summary, ct);
+                try { coverUrl = await ModManifestService.TryResolveRemoteIconUrlAsync(Http, slug, resolvedBranch, rct); }
+                catch { }
+            }
+            if (string.IsNullOrWhiteSpace(coverUrl) && (curated == null || !curated.LinkedNexusModId.HasValue))
+            {
+                try { coverUrl = await ResolveRepoCoverUrlAsync(slug, release?.Summary, rct); }
+                catch { }
             }
 
             if (release != null || curated != null || manifest != null)
             {
-                result.Add(ToOnlineModInfo(slug, release, curated, coverUrl, manifest));
+                return ToOnlineModInfo(slug, release, curated, coverUrl, manifest, stars: stars);
+            }
+            return null;
+        }).ToArray();
+
+        var fetched = await Task.WhenAll(tasks);
+        return fetched.Where(x => x != null).Select(x => x!).ToList();
+    }
+
+    public static int? ParseRepoStarsFromJson(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("stargazers_count", out var el) &&
+                el.ValueKind == JsonValueKind.Number &&
+                el.TryGetInt32(out var count))
+            {
+                return Math.Max(0, count);
             }
         }
+        catch { }
+        return null;
+    }
 
-        return result;
+    public static int? ParseRepoStarsFromHtml(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return null;
+        var jsonMatch = Regex.Match(html, @"""stargazerCount""\s*:\s*(\d+)", RegexOptions.IgnoreCase);
+        if (jsonMatch.Success && int.TryParse(jsonMatch.Groups[1].Value, out var count))
+            return Math.Max(0, count);
+
+        var titleMatch = Regex.Match(html, @"id=""repo-stars-counter-star""[^>]*title=""([0-9,]+)""", RegexOptions.IgnoreCase);
+        if (titleMatch.Success && int.TryParse(titleMatch.Groups[1].Value.Replace(",", string.Empty), out var titleCount))
+            return Math.Max(0, titleCount);
+
+        var ariaMatch = Regex.Match(html, @"aria-label=""([0-9,]+)\s+users?\s+starred", RegexOptions.IgnoreCase);
+        if (ariaMatch.Success && int.TryParse(ariaMatch.Groups[1].Value.Replace(",", string.Empty), out var ariaCount))
+            return Math.Max(0, ariaCount);
+
+        return null;
+    }
+
+    public static async Task<int?> FetchRepoStarsAsync(string repoSlug, CancellationToken ct = default)
+    {
+        var normalized = NormalizeRepoSlug(repoSlug);
+        if (string.IsNullOrWhiteSpace(normalized)) return null;
+
+        try
+        {
+            using var resp = await Http.GetAsync($"https://api.github.com/repos/{normalized}", ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                var json = await resp.Content.ReadAsStringAsync(ct);
+                var parsed = ParseRepoStarsFromJson(json);
+                if (parsed.HasValue) return parsed;
+            }
+
+            if (resp.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests ||
+                !resp.IsSuccessStatusCode)
+            {
+                using var htmlResp = await Http.GetAsync($"https://github.com/{normalized}", ct);
+                if (htmlResp.IsSuccessStatusCode)
+                {
+                    var html = await htmlResp.Content.ReadAsStringAsync(ct);
+                    return ParseRepoStarsFromHtml(html);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore network failures gracefully
+        }
+
+        return null;
     }
 
     public static async Task<GitHubReleaseInfo?> FetchLatestReleaseAsync(string repoSlug, CancellationToken ct = default)

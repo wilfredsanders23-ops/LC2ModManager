@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -71,6 +73,18 @@ public sealed class InstalledCardItem : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     private ImageSource? _thumbnailSource;
+    private bool _isSelected;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+        }
+    }
 
     public string KeyId { get; init; } = string.Empty;
     public int? NexusModId { get; init; }
@@ -79,7 +93,7 @@ public sealed class InstalledCardItem : INotifyPropertyChanged
     public PluginModItem? ManualPlugin { get; init; }
     public string Name { get; init; } = string.Empty;
     public string Version { get; init; } = "1.0.0";
-    public string VersionLabel => Version.StartsWith('v') ? Version : $"v{Version}";
+    public string VersionLabel => MainWindow.FormatVersionBadge(Version);
     public string Author { get; init; } = string.Empty;
     public DateTime UpdatedAt { get; init; }
     public DateTime InstalledAt { get; init; }
@@ -91,11 +105,11 @@ public sealed class InstalledCardItem : INotifyPropertyChanged
     public Visibility AuthorVisibility => string.IsNullOrWhiteSpace(Author) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility DownloadsVisibility => Downloads > 0 ? Visibility.Visible : Visibility.Collapsed;
     public string DownloadsText => CardMetricsHelper.FormatCount(Downloads);
-    public string DownloadsToolTip => $"下载量：{Downloads:N0} 次";
+    public string DownloadsToolTip => LocalizationService.T($"下载量：{Downloads:N0} 次", $"Downloads: {Downloads:N0}");
     public double DownloadHeatWidth => CardMetricsHelper.ComputeHeatWidth(Downloads, MaxCatalogDownloads);
     public Visibility EndorsementsVisibility => NexusModId.HasValue && (Endorsements > 0 || Downloads > 0) ? Visibility.Visible : Visibility.Collapsed;
     public string EndorsementsText => CardMetricsHelper.FormatCount(Endorsements);
-    public string EndorsementsToolTip => $"点赞 / 推荐：{Endorsements:N0}";
+    public string EndorsementsToolTip => LocalizationService.T($"点赞 / 推荐：{Endorsements:N0}", $"Endorsements: {Endorsements:N0}");
     public Visibility PopularityGroupVisibility => (DownloadsVisibility == Visibility.Visible || EndorsementsVisibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
     public Visibility PopularityInnerSepVisibility => (DownloadsVisibility == Visibility.Visible && EndorsementsVisibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
     public Visibility PopularityOuterDividerVisibility => ((AuthorVisibility == Visibility.Visible || ManualBadgeVisibility == Visibility.Visible) && PopularityGroupVisibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
@@ -124,6 +138,20 @@ public sealed class InstalledCardItem : INotifyPropertyChanged
     public string DetailSummary { get; init; } = string.Empty;
     public string OriginalSummaryLine { get; init; } = string.Empty;
     public Visibility OriginalSummaryVisibility => string.IsNullOrWhiteSpace(OriginalSummaryLine) ? Visibility.Collapsed : Visibility.Visible;
+    private string _hoverDescription = string.Empty;
+    public string HoverDescription
+    {
+        get => _hoverDescription;
+        set
+        {
+            if (string.Equals(_hoverDescription, value, StringComparison.Ordinal)) return;
+            _hoverDescription = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoverDescription)));
+        }
+    }
+    public string HoverOriginalLine => OriginalSummaryLine;
+    public Visibility HoverOriginalVisibility => OriginalSummaryVisibility;
+    public string HoverFooterHint => LocalizationService.T("点击卡片可展开右侧完整详情 / README", "Click card to open full details / README");
     public string FilesSummary { get; init; } = string.Empty;
     public bool Enabled { get; set; }
     public bool HasUpdate { get; init; }
@@ -153,6 +181,20 @@ public sealed class OnlineCardItem : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     private ImageSource? _thumbnailSource;
+    private bool _isSelected;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+        }
+    }
+
+    public bool IsInstalledUpToDate { get; init; }
 
     public string CardId { get; init; } = string.Empty;
     public int ModId { get; init; }
@@ -161,7 +203,21 @@ public sealed class OnlineCardItem : INotifyPropertyChanged
     public string Name => Info.Name;
     public string DisplaySummary { get; init; } = string.Empty;
     public string Summary => string.IsNullOrWhiteSpace(DisplaySummary) ? "（暂无简介）" : DisplaySummary;
-    public string VersionLabel => string.IsNullOrWhiteSpace(Info.Version) ? "" : (Info.Version.StartsWith('v') ? Info.Version : $"v{Info.Version}");
+    private string _hoverDescription = string.Empty;
+    public string HoverDescription
+    {
+        get => _hoverDescription;
+        set
+        {
+            if (string.Equals(_hoverDescription, value, StringComparison.Ordinal)) return;
+            _hoverDescription = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoverDescription)));
+        }
+    }
+    public string HoverOriginalLine { get; init; } = string.Empty;
+    public Visibility HoverOriginalVisibility => string.IsNullOrWhiteSpace(HoverOriginalLine) ? Visibility.Collapsed : Visibility.Visible;
+    public string HoverFooterHint => LocalizationService.T("点击卡片可展开右侧完整详情 / README", "Click card to open full details / README");
+    public string VersionLabel => MainWindow.FormatVersionBadge(Info.Version);
     public Visibility VersionBadgeVisibility => string.IsNullOrWhiteSpace(VersionLabel) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility GitHubBadgeVisibility => Info.IsGitHub ? Visibility.Visible : Visibility.Collapsed;
     public string GitHubBadgeToolTip => LocalizationService.T("来自 GitHub Release（免登录直下）", "From GitHub Releases (no login required)");
@@ -171,11 +227,15 @@ public sealed class OnlineCardItem : INotifyPropertyChanged
     public Visibility AuthorVisibility => string.IsNullOrWhiteSpace(Info.Author) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility DownloadsVisibility => Info.Downloads > 0 ? Visibility.Visible : Visibility.Collapsed;
     public string DownloadsText => CardMetricsHelper.FormatCount(Info.Downloads);
-    public string DownloadsToolTip => $"下载量：{Info.Downloads:N0} 次（蓝条为对数热度比例）";
+    public string DownloadsToolTip => LocalizationService.T($"下载量：{Info.Downloads:N0} 次（蓝条为对数热度比例）", $"Downloads: {Info.Downloads:N0} (blue bar = log-scale download popularity)");
     public double DownloadHeatWidth => CardMetricsHelper.ComputeHeatWidth(Info.Downloads, MaxCatalogDownloads);
-    public Visibility EndorsementsVisibility => !Info.IsGitHub ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility NexusEndorsementsVisibility => !Info.IsGitHub ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility GitHubStarsVisibility => Info.IsGitHub && Info.HasGitHubStars && Info.Endorsements > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility EndorsementsVisibility => (NexusEndorsementsVisibility == Visibility.Visible || GitHubStarsVisibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
     public string EndorsementsText => CardMetricsHelper.FormatCount(Info.Endorsements);
-    public string EndorsementsToolTip => $"点赞 / 推荐：{Info.Endorsements:N0}";
+    public string EndorsementsToolTip => Info.IsGitHub
+        ? LocalizationService.T($"GitHub Stars：{Info.Endorsements:N0}", $"GitHub Stars: {Info.Endorsements:N0}")
+        : LocalizationService.T($"点赞 / 推荐：{Info.Endorsements:N0}", $"Endorsements: {Info.Endorsements:N0}");
     public string WebButtonText => LocalizationService.T("网页", "Web");
     public Visibility PopularityGroupVisibility => (DownloadsVisibility == Visibility.Visible || EndorsementsVisibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
     public Visibility PopularityInnerSepVisibility => (DownloadsVisibility == Visibility.Visible && EndorsementsVisibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
@@ -203,13 +263,30 @@ public sealed class OnlineCardItem : INotifyPropertyChanged
     }
 }
 
-public sealed class CfgFileListItem
+public sealed class CfgFileListItem : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private bool _isDirty;
+
     public CfgDocument Document { get; init; } = new();
     public string FriendlyTitle { get; init; } = string.Empty;
     public string FileName => Document.FileName;
     public DateTime LastModified => Document.LastModified;
     public string ModifiedShortText => Document.LastModified == default ? "" : Document.LastModified.ToString("MM-dd");
+
+    public bool IsDirty
+    {
+        get => _isDirty;
+        set
+        {
+            if (_isDirty == value) return;
+            _isDirty = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDirty)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DirtyVisibility)));
+        }
+    }
+
+    public Visibility DirtyVisibility => _isDirty ? Visibility.Visible : Visibility.Collapsed;
 }
 
 public sealed class LogViewItem
@@ -217,6 +294,7 @@ public sealed class LogViewItem
     public int LineNumber { get; init; }
     public string Text { get; init; } = string.Empty;
     public Brush ColorBrush { get; init; } = Brushes.LightGray;
+    public TextWrapping WrapMode { get; init; } = TextWrapping.NoWrap;
 }
 
 public partial class MainWindow : Window
@@ -226,7 +304,10 @@ public partial class MainWindow : Window
     private readonly ModTranslationService _translationService;
     private readonly DownloadWatcherService _downloadWatcher = new();
     private readonly CancellationTokenSource _ipcCts = new();
+    private readonly bool _isUiDumpMode;
+    private readonly string? _uiDumpOutputDir;
     private readonly HashSet<string> _expandedKeys = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _hoverDetailFetching = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ImageSource> _thumbMemoryCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (string Text, double Percent)> _activeBgDownloads = new();
     private readonly DispatcherTimer _toastTimer = new();
@@ -235,6 +316,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _onlineThumbCts;
     private CancellationTokenSource? _installedThumbCts;
     private bool _isOpeningInstallDialog;
+    private bool _isCheckingUpdates;
     private OnlineModCategory _activeOnlineCategory = OnlineModCategory.All;
     private bool _onlineSortAscending;
     private bool _installedSortAscending;
@@ -244,15 +326,19 @@ public partial class MainWindow : Window
     private readonly HashSet<string> _collapsedCfgSections = new(StringComparer.OrdinalIgnoreCase);
     private OnlineModInfo? _detailOnlineMod;
     private InstalledCardItem? _detailInstalledMod;
+    private string? _selectedInstalledKeyId;
+    private string? _selectedOnlineCardId;
     private ModDetailData? _detailData;
     private CancellationTokenSource? _detailCts;
     private List<CfgFileListItem> _cfgFileItems = new();
     private CfgFileListItem? _lastSelectedCfgItem;
+    private Dictionary<CfgEntry, string> _cfgOriginalValues = new();
 
     private AppSettings _settings = new();
     private ModPreset? _activePreset;
     private bool _suppressPresetSelection;
     private bool _suppressSettingsEvents;
+    private bool _isVanillaModeActive;
     private bool _updateBannerDismissed;
     private bool _bepUpdateBannerDismissed;
     private bool _compatBannerDismissed;
@@ -268,6 +354,7 @@ public partial class MainWindow : Window
 
     private List<OnlineModInfo> _onlineCatalog = new();
     private List<OnlineModInfo> _gitHubCatalog = new();
+    private bool _isLoadingGitHubCatalog;
     private DateTime _lastGitHubCatalogFetchUtc = DateTime.MinValue;
     private List<OnlineCardItem> _renderedOnlineCards = new();
     private readonly Dictionary<string, GitHubReleaseInfo> _gitHubLatestCache = new(StringComparer.OrdinalIgnoreCase);
@@ -285,16 +372,21 @@ public partial class MainWindow : Window
     private static readonly Brush LogInfoBrush = new SolidColorBrush(Color.FromRgb(0xD8, 0xE0, 0xEC));
     private static readonly Brush LogDebugBrush = new SolidColorBrush(Color.FromRgb(0x7B, 0x87, 0x9C));
 
-    public MainWindow() : this(null) { }
+    public MainWindow() : this(null, null) { }
 
-    public MainWindow(string? initialUri)
+    public MainWindow(string? initialUri, string? uiDumpOutputDir = null)
     {
         InitializeComponent();
-        DarkTitleBarHelper.EnableDarkTitleBar(this);
+        _uiDumpOutputDir = uiDumpOutputDir;
+        _isUiDumpMode = !string.IsNullOrWhiteSpace(uiDumpOutputDir);
+        if (!_isUiDumpMode)
+        {
+            DarkTitleBarHelper.EnableDarkTitleBar(this);
+        }
 
         _paths = new AppPaths();
         _paths.EnsureBaseDirectories();
-        _settingsService = new SettingsService(_paths);
+        _settingsService = new SettingsService(_paths, readOnly: _isUiDumpMode);
         _translationService = new ModTranslationService(_paths.TranslationsCacheFile);
 
         _downloadWatcher.FileCompleted += OnDownloadedFileCompleted;
@@ -310,6 +402,8 @@ public partial class MainWindow : Window
         };
         Closing += (_, _) =>
         {
+            try { _visibleWebDialog?.Close(); } catch { }
+            _visibleWebDialog = null;
             _toastTimer.Stop();
             _autoCheckTimer.Stop();
             _downloadWatcher.Dispose();
@@ -320,10 +414,18 @@ public partial class MainWindow : Window
         };
 
         LoadInitialState();
-        NxmProtocolService.StartPipeListener(url => Dispatcher.Invoke(() => _ = HandleIncomingUriAsync(url)), _ipcCts.Token);
+        if (!_isUiDumpMode)
+        {
+            NxmProtocolService.StartPipeListener(url => Dispatcher.Invoke(() => _ = HandleIncomingUriAsync(url)), _ipcCts.Token);
+        }
 
         Loaded += async (_, _) =>
         {
+            if (_isUiDumpMode)
+            {
+                await RunSilentUiDumpAsync(_uiDumpOutputDir!);
+                return;
+            }
             await RunFullUpdateCheckAsync(isScheduled: false, silent: true);
             if (!string.IsNullOrWhiteSpace(initialUri))
             {
@@ -354,8 +456,9 @@ public partial class MainWindow : Window
 
         _suppressSettingsEvents = true;
         LocalizationService.SetLanguage(_settings.UiLanguage);
-        _settings.TranslateDescriptions = !LocalizationService.IsEnglish;
         SelectUiLanguageCombo(_settings.UiLanguage);
+        SettingsTranslateDescCheck.IsChecked = _settings.TranslateDescriptions;
+        LangTranslateDescToggle.IsChecked = _settings.TranslateDescriptions;
         LaunchSteamRadio.IsChecked = _settings.LaunchViaSteam;
         LaunchDirectRadio.IsChecked = !_settings.LaunchViaSteam;
         DisableWinHttpCheckBox.IsChecked = _settings.DisableWinHttpOnVanilla;
@@ -368,8 +471,11 @@ public partial class MainWindow : Window
 
         ApplyUiLanguage();
         DetectAndRecordLocalBepInExVersion();
-        ConfigureAutoCheckTimer();
-        RestartDownloadWatcher();
+        if (!_isUiDumpMode)
+        {
+            ConfigureAutoCheckTimer();
+            RestartDownloadWatcher();
+        }
         RefreshModCacheStats();
         RefreshSaveBackupStatus();
         RefreshPresetCombo();
@@ -393,19 +499,72 @@ public partial class MainWindow : Window
         UiLanguageCombo.SelectedIndex = 0;
     }
 
-    private void QuickLangBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var next = LocalizationService.IsEnglish ? "zh-CN" : "en-US";
-        _suppressSettingsEvents = true;
-        SelectUiLanguageCombo(next);
-        _suppressSettingsEvents = false;
-        ApplySelectedLanguage(next);
-    }
-
     private void UiLanguageCombo_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSettingsEvents || FooterVersionText == null || UiLanguageCombo?.SelectedItem is not ComboBoxItem item) return;
         ApplySelectedLanguage(item.Tag?.ToString() ?? "zh-CN");
+    }
+
+    private void LangGlobeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        LangPopoverPopup.IsOpen = !LangPopoverPopup.IsOpen;
+    }
+
+    private void LangOptZh_Click(object sender, RoutedEventArgs e)
+    {
+        LangPopoverPopup.IsOpen = false;
+        ApplySelectedLanguage("zh-CN");
+    }
+
+    private void LangOptEn_Click(object sender, RoutedEventArgs e)
+    {
+        LangPopoverPopup.IsOpen = false;
+        ApplySelectedLanguage("en-US");
+    }
+
+    private void LangTranslateDescToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingsEvents) return;
+        ApplyTranslateDescriptions(LangTranslateDescToggle.IsChecked == true);
+    }
+
+    private void SettingsTranslateDesc_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingsEvents || FooterVersionText == null) return;
+        ApplyTranslateDescriptions(SettingsTranslateDescCheck.IsChecked == true);
+    }
+
+    private void ApplyTranslateDescriptions(bool enabled)
+    {
+        _settings.TranslateDescriptions = enabled;
+        _settingsService.Save(_settings);
+
+        _suppressSettingsEvents = true;
+        SettingsTranslateDescCheck.IsChecked = enabled;
+        LangTranslateDescToggle.IsChecked = enabled;
+        _suppressSettingsEvents = false;
+
+        ApplyLocalizedGitHubSummaries();
+        UpdateBepInExOnlineCard();
+        RefreshInstalledView();
+        RenderOnlineList();
+        ApplyCfgFileFilter();
+        RenderActiveCfg();
+        if (ModDetailDrawer.Visibility == Visibility.Visible)
+        {
+            PopulateDetailDrawerHeader();
+            RenderDetailTabContent();
+        }
+
+        if (enabled)
+        {
+            if (_onlineCatalog.Count > 0) _ = TranslateMissingCatalogSummariesAsync(_onlineCatalog);
+            if (_activeCfg != null) _ = TranslateMissingCfgDescriptionsAsync(_activeCfg);
+        }
+
+        SetStatus(enabled
+            ? LocalizationService.T("已开启模组简介与配置描述字段汉化", "Description translation enabled")
+            : LocalizationService.T("已关闭描述字段汉化，显示原文", "Description translation disabled (showing originals)"));
     }
 
     private void ApplySelectedLanguage(string tag)
@@ -414,6 +573,12 @@ public partial class MainWindow : Window
         LocalizationService.SetLanguage(tag);
         _settings.TranslateDescriptions = !LocalizationService.IsEnglish;
         _settingsService.Save(_settings);
+
+        _suppressSettingsEvents = true;
+        SelectUiLanguageCombo(tag);
+        SettingsTranslateDescCheck.IsChecked = _settings.TranslateDescriptions;
+        LangTranslateDescToggle.IsChecked = _settings.TranslateDescriptions;
+        _suppressSettingsEvents = false;
 
         ApplyUiLanguage();
         RefreshStatusBadges();
@@ -429,7 +594,7 @@ public partial class MainWindow : Window
             RenderDetailTabContent();
         }
 
-        if (!LocalizationService.IsEnglish)
+        if (_settings.TranslateDescriptions)
         {
             if (_onlineCatalog.Count > 0) _ = TranslateMissingCatalogSummariesAsync(_onlineCatalog);
             if (_activeCfg != null) _ = TranslateMissingCfgDescriptionsAsync(_activeCfg);
@@ -440,37 +605,48 @@ public partial class MainWindow : Window
 
     private void ApplyUiLanguage()
     {
-        Title = LocalizationService.T($"LC2 Mod Manager {AppInfo.ShortVersion} — 失落城堡2 Mod 管理器", $"LC2 Mod Manager {AppInfo.ShortVersion} — Lost Castle 2 Mod Manager");
-        BrandSubtitleText.Text = LocalizationService.T($"失落城堡2 模组管理器  {AppInfo.ShortVersion}", $"Lost Castle 2 Mod Manager  {AppInfo.ShortVersion}");
-        PresetHeaderText.Text = LocalizationService.T("方案切换 (只保存勾选清单)", "Profiles (enabled list only)");
-        PresetNewBtn.Content = LocalizationService.T("新建", "New");
-        PresetSaveBtn.Content = LocalizationService.T("保存", "Save");
-        PresetRenameBtn.Content = LocalizationService.T("改名", "Rename");
-        PresetDeleteBtn.Content = LocalizationService.T("删除", "Delete");
-        LaunchModdedBtn.Content = LocalizationService.T("▶  Mod 启动", "▶  Launch Modded");
-        LaunchVanillaLabel.Text = LocalizationService.T("▶  纯净原版启动", "▶  Launch Vanilla");
-        LaunchVanillaHint.Text = LocalizationService.T("停用模组加载，适合匹配路人联机", "Disable mods for public matchmaking");
-        QuickSaveBackupLabel.Text = LocalizationService.T("💾  一键备份当前存档", "💾  Backup Saves Now");
-        QuickSaveBackupHint.Text = LocalizationService.T("压缩备份本地与 Steam 云存档，防止 Mod 损坏进度", "Archive LocalLow & Steam Cloud saves before modding");
+        Title = "LC2 Mod Manager";
+        PresetHeaderText.Text = LocalizationService.T("方案", "Profile");
+        PresetHeaderText.ToolTip = LocalizationService.T("仅保存当前 Mod 勾选清单", "Saves enabled mod list only");
+        PresetNewBtn.ToolTip = LocalizationService.T("新建方案", "New Profile");
+        PresetCloneBtn.ToolTip = LocalizationService.T("克隆当前方案（勾选改动会自动保存）", "Clone Profile (changes auto-save)");
+        PresetRenameBtn.ToolTip = LocalizationService.T("重命名当前方案", "Rename Profile");
+        PresetMoreBtn.ToolTip = LocalizationService.T("导出、导入或删除方案", "Export, Import, or Delete");
+        ExportPresetLabel.Text = LocalizationService.T("导出 / 分享方案", "Export / Share");
+        ImportPresetLabel.Text = LocalizationService.T("导入方案", "Import Profile");
+        PresetDeleteLabel.Text = LocalizationService.T("删除当前方案", "Delete Profile");
+        UpdateLaunchSplitVisuals();
         RogueWarningText.Text = LocalizationService.T(
             "⚠ 检测到根目录存在 winmm.dll，可能来自其他第三方补丁并导致冲突。",
             "⚠ Detected winmm.dll in game root — may conflict with BepInEx.");
-        ExportPresetBtn.Content = LocalizationService.T("导出方案", "Export");
-        ImportPresetBtn.Content = LocalizationService.T("导入方案", "Import");
 
-        NavInstalledLabel.Text = LocalizationService.T("📦  已安装", "📦  Installed");
-        NavOnlineLabel.Text = LocalizationService.T("🌐  在线商店", "🌐  Online");
-        NavConfig.Content = LocalizationService.T("⚙️  Config 编辑器", "⚙️  Config Editor");
-        NavLogs.Content = LocalizationService.T("📄  日志排查", "📄  Log Viewer");
-        NavSettings.Content = LocalizationService.T("🛠️  设置", "🛠️  Settings");
+        NavInstalledLabel.Text = LocalizationService.T("已安装", "Installed");
+        NavOnlineLabel.Text = LocalizationService.T("在线商店", "Online");
+        NavConfigLabel.Text = LocalizationService.T("Config 编辑器", "Config Editor");
+        NavLogsLabel.Text = LocalizationService.T("日志排查", "Log Viewer");
+        NavSettingsLabel.Text = LocalizationService.T("设置", "Settings");
+        NavHelpLabel.Text = LocalizationService.T("帮助", "Help");
 
         // Installed view
         InstalledHeaderTitle.Text = LocalizationService.T("已安装 Mod", "Installed Mods");
-        CompatCheckBtn.Content = LocalizationService.T("兼容性检测", "Compatibility");
-        CheckUpdatesBtn.Content = LocalizationService.T("检查更新", "Check Updates");
-        ImportModBtn.Content = LocalizationService.T("导入本地", "Import File");
-        OpenPluginsBtn.Content = LocalizationService.T("打开 plugins", "Open plugins");
-        RefreshInstalledBtn.Content = LocalizationService.T("刷新", "Refresh");
+        EnableAllModsBtn.ToolTip = LocalizationService.T(
+            "全部启用\n启用当前列表中所有已安装 Mod",
+            "Enable All\nEnable all installed mods");
+        DisableAllModsBtn.ToolTip = LocalizationService.T(
+            "全部禁用\n一键停用所有已安装 Mod（保留文件不卸载）",
+            "Disable All\nDisable all installed mods without uninstalling");
+        CompatCheckBtn.ToolTip = LocalizationService.T(
+            "兼容性检测\n检测依赖缺失、已知冲突、IL2CPP 兼容与运行日志报错",
+            "Compatibility Check\nScan missing deps, conflicts, IL2CPP issues & runtime log errors");
+        ImportModBtn.ToolTip = LocalizationService.T(
+            "导入本地 Mod / 框架\n点击选择，或直接拖入 .zip / .rar / .7z / .dll 自动安装或更新\n也可在左侧「在线商店」一键安装 BepInEx 6 与 Mod",
+            "Import Local Mod / Framework\nClick to pick, or drag & drop .zip / .rar / .7z / .dll into this window\nOr install BepInEx 6 & mods from the Online Store");
+        OpenPluginsBtn.ToolTip = LocalizationService.T(
+            "打开 plugins 目录\n在资源管理器中查看 BepInEx\\plugins 文件夹",
+            "Open plugins Folder\nReveal BepInEx\\plugins in File Explorer");
+        RefreshInstalledBtn.ToolTip = LocalizationService.T(
+            "刷新并检查更新\n重新扫描本地插件并后台检测 Mod / BepInEx 更新与兼容性",
+            "Refresh & Check Updates\nRescan local plugins and quietly check updates & compatibility");
         InstalledSearchBox.Tag = LocalizationService.T("搜索已安装 Mod 名称、作者或路径...", "Search installed mods...");
         SetComboItemText(InstalledSortCombo, 0, LocalizationService.T("有更新优先", "Updates First"));
         SetComboItemText(InstalledSortCombo, 1, LocalizationService.T("按更新时间", "Updated Date"));
@@ -482,20 +658,23 @@ public partial class MainWindow : Window
         SetComboItemText(InstalledDisabledModeCombo, 3, LocalizationService.T("仅已禁用", "Disabled Only"));
         SetComboItemText(InstalledDisabledModeCombo, 4, LocalizationService.T("仅可更新", "Updatable"));
         SetComboItemText(InstalledDisabledModeCombo, 5, LocalizationService.T("混合显示", "Mix All"));
-        EnableAllModsBtn.Content = LocalizationService.T("全部启用", "Enable All");
-        DisableAllModsBtn.Content = LocalizationService.T("全部禁用", "Disable All");
-        BatchUpdateAllBtn.Content = LocalizationService.T("全部更新", "Update All");
-        InstalledBatchHintText.Text = LocalizationService.T("点击卡片可展开右侧详情", "Click a card to open details");
         UpdateAllBtn.Content = LocalizationService.T("全部更新", "Update All");
-        DropZoneText.Text = LocalizationService.T(
-            "⬇  拖入 .zip / .rar / .7z / .dll 自动安装或更新；也可去左侧「在线商店」一键装 BepInEx 6 和 Mod",
-            "⬇  Drop .zip / .rar / .7z / .dll to install or update; or browse Online store");
+        DragDropOverlayText.Text = LocalizationService.T(
+            "松开鼠标即可导入并安装 / 更新 .zip · .rar · .7z · .dll",
+            "Release to import and install / update .zip · .rar · .7z · .dll");
 
         // Online view
-        OnlineHeaderTitle.Text = LocalizationService.T("在线商店 (Nexus + GitHub)", "Online Store (Nexus + GitHub)");
-        AddGitHubBtn.Content = LocalizationService.T("+ 添加 GitHub", "+ Add GitHub");
-        LoginNexusBtn.Content = LocalizationService.T("登录 Nexus", "Login Nexus");
-        RefreshOnlineBtn.Content = LocalizationService.T("刷新商店", "Refresh");
+        OnlineHeaderTitle.Text = LocalizationService.T("在线商店", "Online");
+        BepInExPinnedTagText.Text = LocalizationService.T("必需框架", "Required");
+        AddGitHubBtn.ToolTip = LocalizationService.T(
+            "添加 GitHub 仓库\n粘贴任意 owner/repo 链接到在线商店，支持免登录直链安装与自动查更新",
+            "Add GitHub Repository\nPaste any owner/repo link to install directly without login & track updates");
+        LoginNexusBtn.ToolTip = LocalizationService.T(
+            "登录 Nexus Mods\n打开软件内置登录窗口，保存登录状态以便直接下载 Nexus 模组",
+            "Sign in to Nexus Mods\nOpen the built-in login window to download mods from Nexus");
+        RefreshOnlineBtn.ToolTip = LocalizationService.T(
+            "刷新在线商店\n重新拉取 Nexus Mods 与 GitHub 最新模组列表、版本与封面",
+            "Refresh Online Store\nReload the latest Nexus Mods & GitHub catalog, versions, and covers");
         OnlineSearchBox.Tag = LocalizationService.T("搜索在线 Mod 名称、作者、简介或粘贴 owner/repo...", "Search Nexus/GitHub mods...");
         SetComboItemText(OnlineSourceCombo, 0, LocalizationService.T("全部来源", "All Sources"));
         SetComboItemText(OnlineSourceCombo, 1, LocalizationService.T("仅 Nexus", "Nexus Only"));
@@ -512,7 +691,10 @@ public partial class MainWindow : Window
         CatToolBtn.Content = LocalizationService.T("工具/前置", "Tool/Lib");
         CatVisualBtn.Content = LocalizationService.T("外观/材质", "Visual");
         HideForeignLangCheck.Content = LocalizationService.T("隐藏外语包", "Hide Lang Packs");
-        HideStaleModsCheck.Content = LocalizationService.T("隐藏较旧", "Hide >90d");
+        HideStaleModsCheck.Content = LocalizationService.T("隐藏较旧（>90天）", "Hide Stale (>90d)");
+        OnlineFiltersBtnText.Text = LocalizationService.T("筛选", "Filters");
+        OnlineFiltersPopupTitle.Text = LocalizationService.T("快捷过滤", "Quick Filters");
+        UpdateOnlineFiltersBadge();
 
         // Detail drawer
         DetailTabReadme.Content = LocalizationService.T("简介 / README", "README");
@@ -524,18 +706,13 @@ public partial class MainWindow : Window
 
         // Config view
         ConfigHeaderTitle.Text = LocalizationService.T("Config 编辑器", "Config Editor");
-        ConfigHeaderSubtitle.Text = LocalizationService.T(
-            "直接读写游戏目录 BepInEx\\config\\*.cfg，保存即生效，无需额外同步。",
-            "Edit BepInEx\\config\\*.cfg directly in your game folder.");
         CfgSearchBox.Tag = LocalizationService.T("搜索配置项 / 分类...", "Search keys / sections...");
-        CfgRefreshBtn.Content = LocalizationService.T("刷新", "Refresh");
-        CfgResetAllBtn.Content = LocalizationService.T("全部恢复默认", "Reset All");
-        CfgDeleteBtn.Content = LocalizationService.T("删除配置", "Delete");
-        CfgNotepadBtn.Content = LocalizationService.T("记事本", "Notepad");
+        CfgRefreshBtn.ToolTip = LocalizationService.T("刷新配置列表", "Refresh Config List");
+        CfgMoreBtn.ToolTip = LocalizationService.T("更多操作（记事本 / 恢复默认 / 删除）", "More Actions (Notepad / Reset All / Delete)");
+        CfgResetAllLabel.Text = LocalizationService.T("全部恢复默认", "Reset All to Defaults");
+        CfgDeleteLabel.Text = LocalizationService.T("删除配置（移入回收站）", "Delete Config (Recycle Bin)");
+        CfgNotepadLabel.Text = LocalizationService.T("在记事本中打开", "Open in Notepad");
         UpdateSaveButtonDirtyStyle();
-        CfgHintBannerText.Text = LocalizationService.T(
-            "提示：配置文件会在安装 Mod 并至少启动一次游戏后自动生成（中文模式下已内置常见配置项汉化，悬停说明可看英文原文）。",
-            "Tip: Config files are generated after launching the modded game at least once.");
         CfgOpenDirBtn.Content = LocalizationService.T("打开配置目录", "Open Config Folder");
         CfgFileFilterBox.Tag = LocalizationService.T("筛选配置...", "Filter .cfg...");
         SetComboItemText(CfgFileSortCombo, 0, LocalizationService.T("最近修改", "Modified"));
@@ -546,6 +723,10 @@ public partial class MainWindow : Window
         CopyDiagnosticsLogBtn.Content = LocalizationService.T("复制诊断信息", "Copy Diagnostics");
         LogsRefreshBtn.Content = LocalizationService.T("刷新", "Refresh");
         LogsOpenDirBtn.Content = LocalizationService.T("打开日志目录", "Open Logs");
+        LogWrapCheck.Content = LocalizationService.T("自动换行", "Wrap");
+        LogScrollBottomBtn.Content = LocalizationService.T("滚到底部", "Bottom");
+        LogErrorPillBtn.ToolTip = LocalizationService.T("点击快捷切换仅看 Error / Fatal", "Click to filter Error / Fatal");
+        LogWarnPillBtn.ToolTip = LocalizationService.T("点击快捷切换查看 Warning 及以上", "Click to filter Warning+");
         SetComboItemText(LogLevelCombo, 0, LocalizationService.T("全部级别", "All Levels"));
         SetComboItemText(LogLevelCombo, 1, LocalizationService.T("Warning 及以上", "Warning+"));
         SetComboItemText(LogLevelCombo, 2, LocalizationService.T("仅 Error / Fatal", "Error / Fatal"));
@@ -563,23 +744,36 @@ public partial class MainWindow : Window
             "切换整个软件界面语言，并自动同步控制模组简介与 Config 配置说明的中文汉化。",
             "Switch the entire app UI language and toggle automatic Chinese descriptions for mods & configs.");
         SettingsLaunchModeTitle.Text = LocalizationService.T("启动方式", "Launch Method");
+        LaunchSteamRadio.Content = LocalizationService.T("通过 Steam 启动（推荐，完整支持 Steam 联机与成就）", "Launch via Steam (Recommended, full Steam co-op & achievements)");
+        SetFormattedContent(LaunchDirectRadio, LocalizationService.T("直接启动 `LostCastle2.exe`", "Launch `LostCastle2.exe` directly"));
         SettingsVanillaTitle.Text = LocalizationService.T("原版启动选项", "Vanilla Launch Options");
-        SettingsProtocolTitle.Text = LocalizationService.T("协议关联（nxm:// & lc2mm://）", "Protocol Links (nxm:// & lc2mm://)");
+        SetFormattedContent(DisableWinHttpCheckBox, LocalizationService.T("纯净原版启动时，同时将 `winhttp.dll` 临时改名为 `winhttp.dll.disabled`（更彻底屏蔽代理加载）", "When launching Vanilla, also rename `winhttp.dll` to `winhttp.dll.disabled` (stricter proxy bypass)"));
+        SetFormattedHelpText(SettingsProtocolTitle, LocalizationService.T("协议关联（`nxm://` & `lc2mm://`）", "Protocol Links (`nxm://` & `lc2mm://`)"));
         SettingsProtocolDesc.Text = LocalizationService.T(
             "均为纯本机当前用户注册表项（HKCU），无需管理员权限，也不依赖任何第三方服务器。",
             "Pure local current-user (HKCU) protocol handlers — no admin rights or external server required.");
+        BrowseDownloadsDirBtn.Content = LocalizationService.T("更改目录", "Change Folder");
+        SetFormattedHelpText(NexusApiKeyLabel, LocalizationService.T(
+            "Nexus Personal API Key（可选：免费账号配 `nxm://` 可从网页直接推送给本软件；Premium 会员可全自动一键直链下载）",
+            "Nexus Personal API Key (optional: free accounts use `nxm://` links; Premium enables direct downloads)"));
+        NexusApiKeyTextBox.Tag = LocalizationService.T("粘贴你的 Nexus Personal API Key...", "Paste your Nexus Personal API Key...");
+        ValidateApiKeyBtn.Content = LocalizationService.T("保存并验证", "Save & Verify");
+        GetApiKeyBtn.Content = LocalizationService.T("获取 API Key", "Get API Key");
+        RegisterNxmBtn.Content = LocalizationService.T("注册 nxm:// 协议", "Register nxm://");
+        UnregisterNxmBtn.Content = LocalizationService.T("取消注册", "Unregister");
         SettingsOpenGitHubRepoBtn.Content = LocalizationService.T("打开 GitHub 仓库", "Open GitHub Repo");
         SettingsOpenAuthorGuideBtn.Content = LocalizationService.T("Mod 作者接入指南", "Mod Author Guide");
         SettingsGameDirTitle.Text = LocalizationService.T("游戏安装目录", "Game Directory");
-        SettingsGameDirDesc.Text = LocalizationService.T(
-            "必须包含 LostCastle2.exe。管理器直接读写该目录下的 doorstop_config.ini 与 BepInEx 文件夹。",
-            "Must contain LostCastle2.exe. Reads/writes doorstop_config.ini and BepInEx directly.");
+        SetFormattedHelpText(SettingsGameDirDesc, LocalizationService.T(
+            "必须包含 `LostCastle2.exe`。管理器直接读写该目录下的 `doorstop_config.ini` 与 `BepInEx` 文件夹。",
+            "Must contain `LostCastle2.exe`. Reads/writes `doorstop_config.ini` and `BepInEx` directly."));
         SettingsAutoDetectBtn.Content = LocalizationService.T("自动检测", "Auto-Detect");
         SettingsBrowseBtn.Content = LocalizationService.T("浏览选择", "Browse");
         SettingsOpenGameBtn.Content = LocalizationService.T("打开目录", "Open Folder");
         SettingsBepTitle.Text = LocalizationService.T("BepInEx 6 (IL2CPP) 框架", "BepInEx 6 (IL2CPP) Framework");
         SettingsBepModeTitle.Text = LocalizationService.T("Mod 加载总开关", "Mod Loader Switch");
-        SettingsDownloadBepBtn.Content = LocalizationService.T("一键在线下载最新版 BepInEx 6", "Download Latest BepInEx 6");
+        OnlineEmptyAddGitHubBtn.Content = LocalizationService.T("+ 添加 GitHub 仓库", "+ Add GitHub Repo");
+        OnlineEmptyResetBtn.Content = LocalizationService.T("清除筛选", "Clear Filters");
         SettingsImportBepBtn.Content = LocalizationService.T("手动导入 (.zip)", "Import (.zip)");
         SettingsOpenBepPageBtn.Content = LocalizationService.T("打开官方构建页", "Builds Page");
         SettingsVanillaNoteText.Text = LocalizationService.T(
@@ -593,9 +787,9 @@ public partial class MainWindow : Window
         SetComboItemText(AutoCheckIntervalCombo, 2, LocalizationService.T("每 30 分钟（推荐）", "Every 30 min (Recommended)"));
         SetComboItemText(AutoCheckIntervalCombo, 3, LocalizationService.T("每 60 分钟", "Every 60 min"));
         SettingsCheckNowBtn.Content = LocalizationService.T("立即检查全部更新", "Check Updates Now");
-        AutoLinkManualCheckBox.Content = LocalizationService.T(
-            "自动识别并关联手动放入 BepInEx\\plugins 的 .dll 到 Nexus Mods（支持自动查更新、封面与汉化）",
-            "Auto-link manually placed .dll plugins to Nexus Mods for update checks & covers");
+        SetFormattedContent(AutoLinkManualCheckBox, LocalizationService.T(
+            "自动识别并关联手动放入 `BepInEx\\plugins` 的 `.dll` 到 Nexus Mods（支持自动查更新、封面与汉化）",
+            "Auto-link manually placed `.dll` plugins in `BepInEx\\plugins` to Nexus Mods for update checks & covers"));
 
         SettingsNexusTitle.Text = LocalizationService.T("在线下载与 Nexus Mods 账号", "Online Downloads & Nexus Account");
         UseBuiltInBrowserCheckBox.Content = LocalizationService.T(
@@ -623,38 +817,115 @@ public partial class MainWindow : Window
         SettingsStateDirTitle.Text = LocalizationService.T("方案与偏好设置存储", "Profiles & Settings Storage");
         SettingsStateDirDesc.Text = LocalizationService.T("保存你的方案勾选清单、已追踪 Mod 版本记录与缩略图缓存。", "Stores profiles, tracked mod records and thumbnail cache.");
         SettingsAboutTitle.Text = LocalizationService.T("关于与许可合规", "About & License Compliance");
-        SettingsAboutBody.Text = LocalizationService.T(
-            $"LC2 Mod Manager {AppInfo.ShortVersion} · 非商用源码公开协议（禁止商用 · 禁止 Anthropic 使用）\n• 源码公开仅限个人与非商业用途，严禁商用，且明确禁止 Anthropic 及其关联方以任何形式使用。\n• 非官方社区工具，与 Hunter Studio（《失落城堡 2》）、Nexus Mods、BepInEx 官方无隶属关系。\n• 严格遵守 Nexus Mods 与 GitHub 服务条款：不绕过免费账号下载限制、人机验证或 API 权限；不修改游戏 DRM，不解锁未购买的 DLC。\n• 所有配置、登录 Cookie 与下载缓存仅保存在本机 %APPDATA%\\LC2ModManager，无任何遥测或数据上传。",
-            $"LC2 Mod Manager {AppInfo.ShortVersion} · Non-Commercial Source-Available License (No Commercial Use · No Anthropic)\n• Source-available for personal/non-commercial use only. Commercial use and any use by Anthropic, PBC or its affiliates are strictly prohibited.\n• Unofficial community tool; not affiliated with Hunter Studio (Lost Castle 2), Nexus Mods, or BepInEx.\n• Strictly respects Nexus Mods and GitHub ToS: never bypasses free-account download limits, CAPTCHAs, or API gates; never modifies game DRM or unlocks unpaid DLC.\n• All settings, login cookies, and cache stay local in %APPDATA%\\LC2ModManager with zero telemetry.");
+        SettingsAboutVersionText.Text = AppInfo.ShortVersion;
+        SettingsAboutSubTag.Text = LocalizationService.T("失落城堡 2 社区模组管理器", "Community Mod Manager for Lost Castle 2");
+        SetFormattedHelpText(SettingsAboutBody, LocalizationService.T(
+            $"LC2 Mod Manager {AppInfo.ShortVersion} · 非商用源码公开协议（禁止商用 · 禁止 Anthropic 使用）\n• 源码公开仅限个人与非商业用途，严禁商用，且明确禁止 Anthropic 及其关联方以任何形式使用。\n• 非官方社区工具，与 Hunter Studio（《失落城堡 2》）、Nexus Mods、BepInEx 官方无隶属关系。\n• 严格遵守 Nexus Mods 与 GitHub 服务条款：不绕过免费账号下载限制、人机验证或 API 权限；不修改游戏 DRM，不解锁未购买的 DLC。\n• 所有配置、登录 Cookie 与下载缓存仅保存在本机 `%APPDATA%\\LC2ModManager`，无任何遥测或数据上传。",
+            $"LC2 Mod Manager {AppInfo.ShortVersion} · Non-Commercial Source-Available License (No Commercial Use · No Anthropic)\n• Source-available for personal/non-commercial use only. Commercial use and any use by Anthropic, PBC or its affiliates are strictly prohibited.\n• Unofficial community tool; not affiliated with Hunter Studio (Lost Castle 2), Nexus Mods, or BepInEx.\n• Strictly respects Nexus Mods and GitHub ToS: never bypasses free-account download limits, CAPTCHAs, or API gates; never modifies game DRM or unlocks unpaid DLC.\n• All settings, login cookies, and cache stay local in `%APPDATA%\\LC2ModManager` with zero telemetry."));
 
-        QuickLangBtn.Content = LocalizationService.IsEnglish ? "🌐 EN / 中" : "🌐 中 / EN";
-        FooterVersionText.Text = LocalizationService.T(
-            $"{AppInfo.ShortVersion}  ·  Steam 自动检测 · 非商用源码公开",
-            $"{AppInfo.ShortVersion}  ·  Steam Auto-Detect · Non-Commercial");
+        FooterVersionText.Text = AppInfo.ShortVersion;
 
-        // Refresh localized GitHub summaries
+        LangGlobeCodeText.Text = LocalizationService.IsEnglish ? "en" : "zh";
+        LangGlobeBtn.ToolTip = LocalizationService.T("语言与描述字段设置", "Language & Description Settings");
+        LangPopoverTitle.Text = LocalizationService.T("语言 / Language", "Language / 语言");
+        LangOptZhCheck.Visibility = LocalizationService.IsEnglish ? Visibility.Collapsed : Visibility.Visible;
+        LangOptEnCheck.Visibility = LocalizationService.IsEnglish ? Visibility.Visible : Visibility.Collapsed;
+        LangTranslateLabel.Text = LocalizationService.T("描述字段汉化", "Translate Descriptions");
+        LangTranslateSubLabel.Text = LocalizationService.T("模组简介与 Config 说明", "Mod & Config descriptions");
+        SettingsTranslateDescCheck.Content = LocalizationService.T("自动汉化模组简介与 Config 配置描述字段", "Automatically translate mod & config descriptions to Chinese");
+
+        // Help view
+        HelpHeaderTitle.Text = LocalizationService.T("帮助", "Help");
+        HelpTabGeneral.Content = LocalizationService.T("常规", "General");
+        HelpTabLaunch.Content = LocalizationService.T("游戏无法启动", "Game Won't Start");
+        HelpTabNotLoading.Content = LocalizationService.T("模组未生效", "Mods Not Loading");
+        HelpTabUpdates.Content = LocalizationService.T("更新与下载", "Updating & Downloads");
+
+        HelpGenInstallTitle.Text = LocalizationService.T("安装与本地导入 Mod", "Installing & Importing Mods");
+        SetFormattedHelpText(HelpGenInstallBody, LocalizationService.T(
+            "前往左侧 **「在线商店」** 可一键安装 BepInEx 6 框架以及 Nexus / GitHub 上的 Mod。\n本地安装时，点击 **「已安装」** 右上角文件夹加号导入图标，或直接将 `.zip` / `.rar` / `.7z` / `.dll` 拖入软件窗口任意位置即可自动安装或更新。完成后点击左上角 **「▶ Mod 启动」**。",
+            "Browse the **Online** tab to install BepInEx 6 and mods from Nexus / GitHub.\nTo install locally, click the folder-plus **Import** icon at the top-right of Installed, or drag & drop any `.zip` / `.rar` / `.7z` / `.dll` onto this window. Then click **Launch Modded**."));
+        HelpGenCardsTitle.Text = LocalizationService.T("查看模组简介与详情", "Summaries & Mod Details");
+        SetFormattedHelpText(HelpGenCardsBody, LocalizationService.T(
+            "将鼠标悬停在任意模组卡片上，可查看完整简介（自动拉取远程说明）；\n点击卡片可展开右侧详情抽屉，查看 **README**、**更新日志**、**前置依赖** 与复制 `lc2mm://` 一键安装链接。\n已安装卡片右侧的 **▾** 按钮可用于快速定位本地文件、打开来源网页或卸载 Mod。",
+            "Hover any mod card to read its full summary (fetched from remote README when available).\nClick a card to open the right detail drawer for **README**, **Changelog**, **Dependencies**, and `lc2mm://` share links.\nUse the **▾** button on installed cards to locate files, open the source page, or uninstall."));
+        HelpGenProfileTitle.Text = LocalizationService.T("方案管理、好友分享与存档保护", "Profiles, Sharing & Save Backups");
+        SetFormattedHelpText(HelpGenProfileBody, LocalizationService.T(
+            "左侧 **「方案」** 会自动保存当前的 Mod 勾选组合，方便为单人与联机快速切换不同搭配；点击克隆图标可复制当前方案，点击 **⋯** 可导出/导入分享码或 `lc2mm://` 链接。\n点击启动按钮右侧 **▾** 可直接以 **「纯净原版启动」**（立即启动一次无 Mod 游戏，适合路人联机）或 **「一键备份当前存档」**。",
+            "Profiles automatically save which mods are enabled so you can switch solo/co-op setups effortlessly. Click the **Clone** icon to duplicate, or **⋯** to export/import share codes or `lc2mm://` links.\nClick **▾** next to Launch to immediately start **Vanilla** once (public matchmaking) or back up your saves."));
+        HelpGenLangTitle.Text = LocalizationService.T("界面语言与描述字段汉化", "Language & Description Translation");
+        SetFormattedHelpText(HelpGenLangBody, LocalizationService.T(
+            "点击 **右下角状态栏地球图标（zh / en）** 可快速切换界面语言，并独立开关 **「描述字段汉化」**，控制模组简介与 Config 配置说明。",
+            "Click the **globe icon (zh / en)** in the bottom-right status bar to switch UI language and independently toggle automatic Chinese descriptions for mods & configs."));
+
+        HelpLaunchVanillaTitle.Text = LocalizationService.T("先测纯净原版能否启动", "Test Vanilla Launch First");
+        SetFormattedHelpText(HelpLaunchVanillaBody, LocalizationService.T(
+            "点击左上角启动按钮右侧 **▾**，选择 **「纯净原版启动」**。如果原版可以正常进入，说明问题出在 Mod 或框架环境；如果原版也打不开，请先在 Steam 中验证游戏文件完整性。",
+            "Click **▾** next to Launch and choose **Launch Vanilla**. If vanilla works, the issue is caused by a mod or loader. If vanilla also fails, verify game files in Steam first."));
+        HelpLaunchBepTitle.Text = LocalizationService.T("检查 BepInEx 6 (IL2CPP x64) 与 winmm.dll 冲突", "Check BepInEx 6 (IL2CPP x64) & winmm.dll");
+        SetFormattedHelpText(HelpLaunchBepBody, LocalizationService.T(
+            "《失落城堡 2》底层为 Unity IL2CPP x64，必须使用 **BepInEx 6 (IL2CPP Windows x64)** 构建。若游戏根目录存在其他补丁残留的 `winmm.dll`，可能会引起闪退或冲突。可前往 **「设置 → 游戏与框架」** 重新在线下载安装最新版 BepInEx 6。",
+            "Lost Castle 2 uses Unity IL2CPP x64 and requires **BepInEx 6 (IL2CPP Windows x64)**. A leftover `winmm.dll` in the game root can conflict or crash. Reinstall the latest BepInEx 6 in **Settings → Game & BepInEx**."));
+        HelpLaunchDiagTitle.Text = LocalizationService.T("使用兼容性检测与日志排查", "Compatibility Check & Logs");
+        SetFormattedHelpText(HelpLaunchDiagBody, LocalizationService.T(
+            "点击 **「已安装」** 顶栏盾牌图标执行 **兼容性检测**，可快速发现缺失依赖、已知冲突与运行日志报错。\n也可前往 **「日志排查」** 点击 `Error` / `Warn` 状态胶囊快捷筛选报错，或点击顶栏 **「全部禁用」** 图标后逐个启用 Mod 排查冲突，并可一键复制诊断信息反馈问题。",
+            "Click the shield icon in the Installed toolbar to run **Compatibility Check** for missing dependencies, conflicts, and runtime log errors.\nYou can also click the `Error` / `Warn` pills in **Log Viewer**, or use **Disable All** and re-enable mods in batches to isolate the culprit."));
+
+        HelpNotLoadModeTitle.Text = LocalizationService.T("确认 Mod 模式已开启且插件开关打开", "Confirm Mod Mode & Toggles");
+        SetFormattedHelpText(HelpNotLoadModeBody, LocalizationService.T(
+            "请确保从本软件点击 **「▶ Mod 启动」**，并观察左侧启动按钮下方圆点显示为 **「Mod 模式」**。同时确认目标 Mod 在 **「已安装」** 列表中的开关已打开，且文件位于 `BepInEx\\plugins` 目录内。",
+            "Start the game using **Launch Modded** from this app and verify the sidebar status pill says **Modded**. Also make sure the mod toggle is on and files live inside `BepInEx\\plugins`."));
+        HelpNotLoadCfgTitle.Text = LocalizationService.T("Config 编辑器里找不到 .cfg 文件？", "Missing .cfg Files in Config Editor?");
+        SetFormattedHelpText(HelpNotLoadCfgBody, LocalizationService.T(
+            "安装新 Mod 后，需要至少以 **Mod 模式** 启动一次游戏，BepInEx 才会自动生成对应的 `BepInEx\\config\\*.cfg` 配置文件；并非所有 Mod 都自带可调节配置项。",
+            "After installing a mod, launch the **modded** game at least once so BepInEx generates `BepInEx\\config\\*.cfg`. Not every mod exposes configurable settings."));
+        HelpNotLoadFrameworkTitle.Text = LocalizationService.T("区分 BepInEx 6 与旧版 MelonLoader 模组", "BepInEx 6 vs MelonLoader Mods");
+        SetFormattedHelpText(HelpNotLoadFrameworkBody, LocalizationService.T(
+            "极少数早期模组或修改器基于 MelonLoader 开发，它们不会被 **BepInEx 6** 加载，也不要与 BepInEx 混装在同一个游戏目录中，以免导致崩溃。",
+            "A few early mods were built for MelonLoader. **BepInEx 6** cannot load them, and mixing both loaders in the same game folder may cause crashes."));
+
+        HelpUpdAutoTitle.Text = LocalizationService.T("自动更新检测机制", "Automatic Update Checks");
+        SetFormattedHelpText(HelpUpdAutoBody, LocalizationService.T(
+            "软件在启动时、后台定时巡检以及点击 **「已安装」** 顶栏刷新图标时，会自动检查已追踪 Mod 与 BepInEx 6 的新版本，发现更新时将在顶部弹出提醒条。可在 **「设置 → 下载与协议」** 中调整巡检间隔。",
+            "Updates for tracked mods and BepInEx 6 are checked automatically on startup, on a background timer, and when clicking the Refresh icon. Adjust the interval in **Settings → Downloads**."));
+        HelpUpdSourceTitle.Text = LocalizationService.T("GitHub 与 Nexus Mods 下载说明", "GitHub & Nexus Downloads");
+        SetFormattedHelpText(HelpUpdSourceBody, LocalizationService.T(
+            "GitHub 来源支持免登录直链下载与自动查更新，可在 **「在线商店」** 点击顶栏 GitHub 加号图标粘贴任意 `owner/repo` 仓库。\nNexus Mods 严格遵循官方服务条款：免费账号可通过内置登录窗口或监听浏览器下载目录自动安装，Premium 会员可在 **「设置 → 下载与协议」** 中填入 API Key 开启直链下载。",
+            "GitHub mods support login-free direct downloads and auto-updates via the GitHub+ button (`owner/repo`).\nNexus Mods follows official ToS: free accounts install via the built-in browser or Downloads watcher; Premium users may add an API Key in **Settings → Downloads**."));
+        HelpUpdProtoTitle.Text = LocalizationService.T("一键协议（nxm:// 与 lc2mm://）", "Protocol Links (nxm:// & lc2mm://)");
+        SetFormattedHelpText(HelpUpdProtoBody, LocalizationService.T(
+            "在 **「设置 → 下载与协议」** 注册后，仅写入当前用户注册表（HKCU，无需管理员权限）：\n• `nxm://` 用于接收 Nexus 网页点击 Mod Manager Download 的推送；\n• `lc2mm://` 用于打开好友分享的一键安装 Mod 或导入方案链接。",
+            "Registered under HKCU only (no admin required) in **Settings → Downloads**:\n• `nxm://` handles Nexus 'Mod Manager Download' links.\n• `lc2mm://` handles shared one-click mod install and profile links."));
+
+        ApplyLocalizedGitHubSummaries();
+        UpdateBepInExOnlineCard();
+    }
+
+    private void ApplyLocalizedGitHubSummaries()
+    {
+        bool useZh = _settings.TranslateDescriptions;
         foreach (var gh in _gitHubCatalog)
         {
             var curated = GitHubModService.CurrentCuratedRepos.FirstOrDefault(b =>
                 string.Equals(b.RepoSlug, gh.GitHubRepo, StringComparison.OrdinalIgnoreCase));
             if (gh.Manifest != null)
             {
-                var mName = gh.Manifest.GetDisplayName(!LocalizationService.IsEnglish);
-                var mSum = gh.Manifest.GetDisplaySummary(!LocalizationService.IsEnglish);
+                var mName = gh.Manifest.GetDisplayName(useZh);
+                var mSum = gh.Manifest.GetDisplaySummary(useZh);
                 if (!string.IsNullOrWhiteSpace(mName)) gh.Name = mName;
                 if (!string.IsNullOrWhiteSpace(mSum)) gh.Summary = mSum;
             }
             if (curated != null)
             {
-                if (gh.Manifest == null || string.IsNullOrWhiteSpace(gh.Manifest.GetDisplaySummary(!LocalizationService.IsEnglish)))
+                if (gh.Manifest == null || string.IsNullOrWhiteSpace(gh.Manifest.GetDisplaySummary(useZh)))
                 {
-                    gh.Summary = LocalizationService.IsEnglish && !string.IsNullOrWhiteSpace(curated.EnglishSummary)
+                    gh.Summary = !useZh && !string.IsNullOrWhiteSpace(curated.EnglishSummary)
                         ? curated.EnglishSummary
                         : curated.ChineseSummary;
                 }
-                if (gh.Manifest == null || string.IsNullOrWhiteSpace(gh.Manifest.GetDisplayName(!LocalizationService.IsEnglish)))
+                if (gh.Manifest == null || string.IsNullOrWhiteSpace(gh.Manifest.GetDisplayName(useZh)))
                 {
-                    gh.Name = LocalizationService.IsEnglish && !string.IsNullOrWhiteSpace(curated.EnglishName)
+                    gh.Name = !useZh && !string.IsNullOrWhiteSpace(curated.EnglishName)
                         ? curated.EnglishName!
                         : curated.DisplayName;
                 }
@@ -720,12 +991,20 @@ public partial class MainWindow : Window
     private void RefreshStatusBadges()
     {
         var status = GameLocator.InspectGameDirectory(_settings.GameDirectory);
+        var localVer = status.IsBepInExInstalled
+            ? (BepInExDownloaderService.DetectInstalledBepInExVersion(_settings.GameDirectory) ?? _settings.InstalledBepInExVersion)
+            : string.Empty;
+        var verSuffix = string.IsNullOrWhiteSpace(localVer) ? string.Empty : $" ({localVer})";
         _suppressSettingsEvents = true;
+
+        SettingsGameDirValidBadge.Visibility = status.IsValid ? Visibility.Visible : Visibility.Collapsed;
+        SettingsGameDirValidText.Text = LocalizationService.T("✓ 目录有效", "✓ Valid");
+        SettingsBrowseBtn.Style = (Style)FindResource(status.IsValid ? "SecondaryButton" : "PrimaryButton");
 
         if (!status.IsValid)
         {
             SidebarModeDot.Fill = DotErrBrush;
-            SettingsBepStatusDot.Fill = DotErrBrush;
+            ModeStatusPillBorder.Background = Brushes.Transparent;
             SettingsBepModeToggle.IsEnabled = false;
             SettingsBepModeToggle.IsChecked = false;
             ModeStatusText.Text = LocalizationService.T("未找到 LostCastle2.exe", "LostCastle2.exe not found");
@@ -735,7 +1014,7 @@ public partial class MainWindow : Window
         else if (!status.IsBepInExInstalled)
         {
             SidebarModeDot.Fill = DotWarnBrush;
-            SettingsBepStatusDot.Fill = DotWarnBrush;
+            ModeStatusPillBorder.Background = Brushes.Transparent;
             SettingsBepModeToggle.IsEnabled = false;
             SettingsBepModeToggle.IsChecked = false;
             ModeStatusText.Text = LocalizationService.T("尚未安装 BepInEx 6", "BepInEx 6 not installed");
@@ -745,65 +1024,134 @@ public partial class MainWindow : Window
         else if (status.IsModModeActive)
         {
             SidebarModeDot.Fill = DotModBrush;
-            SettingsBepStatusDot.Fill = DotModBrush;
+            ModeStatusPillBorder.Background = Brushes.Transparent;
             SettingsBepModeToggle.IsEnabled = true;
             SettingsBepModeToggle.IsChecked = true;
-            ModeStatusText.Text = LocalizationService.T("Mod 模式已开启\n启动时加载已启用模组", "Modded Mode Active\nEnabled mods will load");
+            ModeStatusText.Text = LocalizationService.T("Mod 模式 · 启动时加载模组", "Modded · Mods enabled");
+            ModeStatusText.ToolTip = LocalizationService.T("已开启 Mod 加载，启动游戏时加载当前已启用模组", "Mod loader active; enabled mods will load on launch");
             ModeStatusText.Foreground = (Brush)FindResource("AccentBlueBrush");
-            SettingsRuntimeDesc.Text = LocalizationService.T("已安装 BepInEx 6 · 当前处于 Mod 模式（关闭开关即可切回纯净原版）", "BepInEx 6 installed · Modded mode active (toggle off for Vanilla)");
+            SettingsRuntimeDesc.Text = LocalizationService.T($"已安装 BepInEx 6{verSuffix} · 当前处于 Mod 模式（关闭开关即可切回纯净原版）", $"BepInEx 6{verSuffix} installed · Modded mode active (toggle off for Vanilla)");
         }
         else
         {
             var note = status.HasWinHttpDisabled ? LocalizationService.T("（已临时屏蔽代理）", " (proxy paused)") : "";
             SidebarModeDot.Fill = DotVanillaBrush;
-            SettingsBepStatusDot.Fill = DotVanillaBrush;
+            ModeStatusPillBorder.Background = Brushes.Transparent;
             SettingsBepModeToggle.IsEnabled = true;
             SettingsBepModeToggle.IsChecked = false;
-            ModeStatusText.Text = LocalizationService.T("纯净原版模式\n启动时不加载任何模组", "Vanilla Mode Active\nNo mods will load");
+            ModeStatusText.Text = LocalizationService.T("纯净原版 · 停用所有模组", "Vanilla · Mods disabled");
+            ModeStatusText.ToolTip = LocalizationService.T("当前处于纯净原版模式，启动游戏时不加载任何模组", "Vanilla mode active; no mods will load on launch");
             ModeStatusText.Foreground = (Brush)FindResource("AccentGreenBrush");
-            SettingsRuntimeDesc.Text = LocalizationService.T($"已安装 BepInEx 6 · 当前处于纯净原版模式{note}", $"BepInEx 6 installed · Vanilla mode active{note}");
+            SettingsRuntimeDesc.Text = LocalizationService.T($"已安装 BepInEx 6{verSuffix} · 当前处于纯净原版模式{note}", $"BepInEx 6{verSuffix} installed · Vanilla mode active{note}");
         }
 
+        _isVanillaModeActive = status.IsValid && status.IsBepInExInstalled && !status.IsModModeActive;
         _suppressSettingsEvents = false;
+        UpdateLaunchSplitVisuals();
         RogueWarningBadge.Visibility = status.HasRogueWinmm ? Visibility.Visible : Visibility.Collapsed;
         UpdateBepInExOnlineCard();
+    }
+
+    internal static string FormatVersionBadge(string? ver)
+    {
+        if (string.IsNullOrWhiteSpace(ver)) return string.Empty;
+        var v = ver.Trim();
+        if (v.StartsWith('v') || v.StartsWith('V')) return v;
+        return char.IsDigit(v[0]) ? $"v{v}" : v;
+    }
+
+    private void UpdateLaunchSplitVisuals()
+    {
+        if (LaunchModdedBtn == null || LaunchDropdownBtn == null || LaunchVanillaLabel == null ||
+            LaunchVanillaHint == null || LaunchAltIcon == null || QuickSaveBackupLabel == null ||
+            QuickSaveBackupHint == null)
+        {
+            return;
+        }
+
+        if (_isVanillaModeActive)
+        {
+            LaunchModdedBtn.Style = (Style)FindResource("SplitLeftGreenButton");
+            LaunchDropdownBtn.Style = (Style)FindResource("SplitRightGreenButton");
+            LaunchModdedBtn.Content = LocalizationService.T("▶  纯净原版启动", "▶  Launch Vanilla");
+            LaunchVanillaLabel.Text = LocalizationService.T("Mod 启动", "Launch Modded");
+            LaunchVanillaHint.Text = LocalizationService.T("开启 Mod 加载并立即启动游戏", "Enable mods and launch game");
+            LaunchAltIcon.Fill = (Brush)FindResource("AccentBlueBrush");
+        }
+        else
+        {
+            LaunchModdedBtn.Style = (Style)FindResource("SplitLeftButton");
+            LaunchDropdownBtn.Style = (Style)FindResource("SplitRightButton");
+            LaunchModdedBtn.Content = LocalizationService.T("▶  Mod 启动", "▶  Launch Modded");
+            LaunchVanillaLabel.Text = LocalizationService.T("纯净原版启动", "Launch Vanilla");
+            LaunchVanillaHint.Text = LocalizationService.T("无 Mod 立即启动，适合路人联机", "Launch once without mods");
+            LaunchAltIcon.Fill = new SolidColorBrush(Color.FromRgb(0x3F, 0xD4, 0x8E));
+        }
+
+        QuickSaveBackupLabel.Text = LocalizationService.T("一键备份当前存档", "Backup Saves Now");
+        QuickSaveBackupHint.Text = LocalizationService.T("备份本地与 Steam 云存档", "Zip local & Steam Cloud saves");
+    }
+
+    private void UpdateApiKeyButtonState()
+    {
+        if (ValidateApiKeyBtn == null || NexusApiKeyTextBox == null) return;
+        ValidateApiKeyBtn.IsEnabled =
+            !string.IsNullOrWhiteSpace(NexusApiKeyTextBox.Text) ||
+            !string.IsNullOrWhiteSpace(_settings.NexusApiKey);
+    }
+
+    private void NexusApiKeyTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateApiKeyButtonState();
     }
 
     private void RefreshAccountAndNxmBadges()
     {
         if (string.IsNullOrWhiteSpace(_settings.NexusApiKey))
         {
-            NexusAccountStatusText.Text = "账号状态：未设置 API Key（仍可免费浏览商店、检测更新与监听下载）";
+            NexusAccountStatusText.Text = LocalizationService.T(
+                "账号状态：未设置 API Key（仍可免费浏览商店、检测更新与监听下载）",
+                "Account: No API key set (still works for browsing, update checks & download watching)");
             NexusAccountStatusText.Foreground = (Brush)FindResource("TextMutedBrush");
         }
         else if (_settings.NexusAccountIsPremium)
         {
-            NexusAccountStatusText.Text = $"✅ 已验证：{_settings.NexusUserName}（Premium 会员 — 支持软件内直链一键下载/更新）";
+            NexusAccountStatusText.Text = LocalizationService.T(
+                $"✅ 已验证：{_settings.NexusUserName}（Premium 会员 — 支持软件内直链一键下载/更新）",
+                $"✅ Verified: {_settings.NexusUserName} (Premium — direct downloads & updates enabled)");
             NexusAccountStatusText.Foreground = (Brush)FindResource("AccentGreenBrush");
         }
         else
         {
-            NexusAccountStatusText.Text = $"✅ 已验证：{_settings.NexusUserName}（免费账号 — 支持 nxm:// 与下载监听自动安装）";
+            NexusAccountStatusText.Text = LocalizationService.T(
+                $"✅ 已验证：{_settings.NexusUserName}（免费账号 — 支持 nxm:// 与下载监听自动安装）",
+                $"✅ Verified: {_settings.NexusUserName} (Free — supports nxm:// & download watcher)");
             NexusAccountStatusText.Foreground = (Brush)FindResource("AccentBlueBrush");
         }
 
         var exePath = Environment.ProcessPath ?? string.Empty;
         bool registered = NxmProtocolService.IsRegistered(exePath);
-        NxmStatusText.Text = registered ? "nxm:// 协议：✅ 已注册至本软件" : "nxm:// 协议：未注册";
+        SetFormattedHelpText(NxmStatusText, registered
+            ? LocalizationService.T("`nxm://` 协议：✅ 已注册至本软件", "`nxm://` protocol: ✅ Registered")
+            : LocalizationService.T("`nxm://` 协议：未注册", "`nxm://` protocol: Not registered"));
         NxmStatusText.Foreground = registered
             ? (Brush)FindResource("AccentGreenBrush")
             : (Brush)FindResource("TextMutedBrush");
+        if (UnregisterNxmBtn != null) UnregisterNxmBtn.IsEnabled = registered;
 
         if (Lc2ProtoStatusText != null)
         {
             bool lc2Reg = Lc2ProtocolService.IsRegistered(exePath);
-            Lc2ProtoStatusText.Text = lc2Reg
-                ? LocalizationService.T("lc2mm:// 一键协议：✅ 已注册至本软件", "lc2mm:// protocol: ✅ Registered")
-                : LocalizationService.T("lc2mm:// 一键协议：未注册", "lc2mm:// protocol: Not registered");
+            SetFormattedHelpText(Lc2ProtoStatusText, lc2Reg
+                ? LocalizationService.T("`lc2mm://` 一键协议：✅ 已注册至本软件", "`lc2mm://` protocol: ✅ Registered")
+                : LocalizationService.T("`lc2mm://` 一键协议：未注册", "`lc2mm://` protocol: Not registered"));
             Lc2ProtoStatusText.Foreground = lc2Reg
                 ? (Brush)FindResource("AccentGreenBrush")
                 : (Brush)FindResource("TextMutedBrush");
+            if (UnregisterLc2ProtoBtn != null) UnregisterLc2ProtoBtn.IsEnabled = lc2Reg;
         }
+
+        UpdateApiKeyButtonState();
     }
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
@@ -824,11 +1172,10 @@ public partial class MainWindow : Window
         PanelConfig.Visibility = NavConfig.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelLogs.Visibility = NavLogs.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelSettings.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelHelp.Visibility = NavHelp.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
-        if (NavInstalled.IsChecked != true && NavOnline.IsChecked != true)
-        {
-            CloseDetailDrawer();
-        }
+        // Always close detail drawer when switching top-level navigation tabs
+        CloseDetailDrawer();
 
         if (NavInstalled.IsChecked == true) RefreshInstalledView();
         else if (NavOnline.IsChecked == true) RenderOnlineList();
@@ -868,10 +1215,24 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool? ShowModalWithBackdrop(Window dialog)
+    {
+        if (dialog.Owner == null) dialog.Owner = this;
+        ModalBackdropOverlay.Visibility = Visibility.Visible;
+        try
+        {
+            return dialog.ShowDialog();
+        }
+        finally
+        {
+            ModalBackdropOverlay.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void NewPreset_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new InputDialog("新建方案", "请输入新方案名称（会记录当前启用状态）：", $"方案 {_settings.Presets.Count + 1}") { Owner = this };
-        if (dlg.ShowDialog() != true) return;
+        if (ShowModalWithBackdrop(dlg) != true) return;
 
         var preset = new ModPreset { Name = dlg.ResultText };
         if (GameLocator.ValidateGameDirectory(_settings.GameDirectory))
@@ -886,19 +1247,37 @@ public partial class MainWindow : Window
         SetStatus($"已创建方案：{preset.Name}");
     }
 
-    private void SavePreset_Click(object sender, RoutedEventArgs e)
+    private void ClonePreset_Click(object sender, RoutedEventArgs e)
     {
-        if (_activePreset == null || !GameLocator.ValidateGameDirectory(_settings.GameDirectory)) return;
-        PluginManagerService.CapturePresetFromPlugins(_settings.GameDirectory, _activePreset);
+        if (_activePreset == null) return;
+        var defaultName = LocalizationService.T($"{_activePreset.Name} 副本", $"{_activePreset.Name} Copy");
+        var dlg = new InputDialog(
+            LocalizationService.T("克隆方案", "Clone Profile"),
+            LocalizationService.T("请输入新方案名称（将复制当前 Mod 勾选状态）：", "Enter a name for the cloned profile:"),
+            defaultName) { Owner = this };
+        if (ShowModalWithBackdrop(dlg) != true) return;
+
+        var clone = new ModPreset { Name = dlg.ResultText };
+        if (GameLocator.ValidateGameDirectory(_settings.GameDirectory))
+            PluginManagerService.CapturePresetFromPlugins(_settings.GameDirectory, clone);
+        else
+            clone.EnabledPluginKeys = _activePreset.EnabledPluginKeys.ToList();
+
+        _settings.Presets.Add(clone);
+        _activePreset = clone;
+        _settings.ActivePresetId = clone.Id;
         _settingsService.Save(_settings);
-        SetStatus($"已保存方案「{_activePreset.Name}」（共 {_activePreset.EnabledPluginKeys.Count} 个启用）");
+
+        RefreshPresetCombo();
+        ShowToast(LocalizationService.T($"已克隆方案：{clone.Name}", $"Cloned profile: {clone.Name}"));
+        SetStatus(LocalizationService.T($"已克隆方案「{clone.Name}」（共 {clone.EnabledPluginKeys.Count} 个启用）", $"Cloned profile '{clone.Name}' ({clone.EnabledPluginKeys.Count} enabled)"));
     }
 
     private void RenamePreset_Click(object sender, RoutedEventArgs e)
     {
         if (_activePreset == null) return;
         var dlg = new InputDialog("重命名方案", "请输入新名称：", _activePreset.Name) { Owner = this };
-        if (dlg.ShowDialog() != true) return;
+        if (ShowModalWithBackdrop(dlg) != true) return;
 
         _activePreset.Name = dlg.ResultText;
         _settingsService.Save(_settings);
@@ -906,14 +1285,20 @@ public partial class MainWindow : Window
         SetStatus($"方案已重命名为：{dlg.ResultText}");
     }
 
+    private void PresetMore_Click(object sender, RoutedEventArgs e)
+    {
+        PresetMorePopup.IsOpen = !PresetMorePopup.IsOpen;
+    }
+
     private void DeletePreset_Click(object sender, RoutedEventArgs e)
     {
+        PresetMorePopup.IsOpen = false;
         if (_activePreset == null || _settings.Presets.Count <= 1)
         {
-            MessageBox.Show("至少需要保留一个方案。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.Show("至少需要保留一个方案。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        if (MessageBox.Show($"确定删除方案「{_activePreset.Name}」吗？（不会删除 plugins 文件）", "确认删除", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (ThemedMessageDialog.Show($"确定删除方案「{_activePreset.Name}」吗？（不会删除 plugins 文件）", "确认删除", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
         _settings.Presets.Remove(_activePreset);
@@ -926,19 +1311,24 @@ public partial class MainWindow : Window
 
     private void ExportPreset_Click(object sender, RoutedEventArgs e)
     {
+        PresetMorePopup.IsOpen = false;
         if (_activePreset == null) return;
         try
         {
             PluginManagerService.CapturePresetFromPlugins(_settings.GameDirectory, _activePreset);
             var shareCode = PresetShareService.ExportToShareCode(_activePreset, _settings, _settings.GameDirectory);
             var json = PresetShareService.ExportToJson(_activePreset, _settings, _settings.GameDirectory);
+            int enabledCount = _installedCards.Count(c => c.Enabled);
+            if (enabledCount == 0) enabledCount = _activePreset.EnabledPluginKeys.Count;
             var dlg = new ShareCodeDialog(
-                "导出方案分享码",
-                $"当前方案「{_activePreset.Name}」已生成分享码（可复制发给好友，或保存为 JSON 文件）：",
+                LocalizationService.T("导出方案分享码", "Export Profile Share Code"),
+                LocalizationService.T(
+                    $"当前方案「{_activePreset.Name}」（含 {enabledCount} 个模组）已生成分享码，可复制发给好友或保存为 JSON 文件：",
+                    $"Share code generated for \"{_activePreset.Name}\" ({enabledCount} mods). Copy it or save as JSON:"),
                 isExport: true,
                 initialText: shareCode,
                 jsonContent: json) { Owner = this };
-            dlg.ShowDialog();
+            ShowModalWithBackdrop(dlg);
         }
         catch (Exception ex)
         {
@@ -948,13 +1338,14 @@ public partial class MainWindow : Window
 
     private async void ImportPreset_Click(object sender, RoutedEventArgs e)
     {
+        PresetMorePopup.IsOpen = false;
         var dlg = new ShareCodeDialog(
             LocalizationService.T("导入方案", "Import Profile"),
             LocalizationService.T(
                 "请粘贴好友分享的 LC2P:... 分享码、lc2mm://preset/... 一键链接，或点击「从 JSON 读取」：",
                 "Paste a friend's LC2P:... share code, lc2mm://preset/... link, or load a JSON file:"),
             isExport: false) { Owner = this };
-        if (dlg.ShowDialog() != true) return;
+        if (ShowModalWithBackdrop(dlg) != true) return;
 
         try
         {
@@ -994,7 +1385,7 @@ public partial class MainWindow : Window
         if (missingGitHub.Count > 0)
         {
             var ghNames = string.Join("\n• ", missingGitHub.Select(m => $"{m.Name} ({m.GitHubRepo})"));
-            if (MessageBox.Show(
+            if (ThemedMessageDialog.Show(
                     LocalizationService.T(
                         $"已导入方案「{preset.Name}」。\n以下 {missingGitHub.Count} 个 GitHub Mod 尚未安装，是否现在免登录自动一键补装并启用？\n\n• {ghNames}",
                         $"Imported profile '{preset.Name}'.\nInstall {missingGitHub.Count} missing GitHub mod(s) automatically now?\n\n• {ghNames}"),
@@ -1036,7 +1427,7 @@ public partial class MainWindow : Window
                 m.NexusModId.HasValue ? $"{m.Name} (Nexus #{m.NexusModId})" :
                 !string.IsNullOrWhiteSpace(m.GitHubRepo) ? $"{m.Name} ({m.GitHubRepo})" :
                 m.Name));
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 LocalizationService.T(
                     $"已导入方案「{preset.Name}」。\n以下 Mod 本机尚未安装，可去「在线商店」补装：\n\n• {names}",
                     $"Imported profile '{preset.Name}'.\nMissing mods (install them from Online Store):\n\n• {names}"),
@@ -1046,7 +1437,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 LocalizationService.T(
                     $"已成功导入并切换至方案「{preset.Name}」，全部 Mod 均已就绪！",
                     $"Imported and switched to profile '{preset.Name}'. All mods are ready!"),
@@ -1066,6 +1457,18 @@ public partial class MainWindow : Window
 
     private void LaunchModded_Click(object sender, RoutedEventArgs e)
     {
+        if (_isVanillaModeActive) LaunchVanillaInternal();
+        else LaunchModdedInternal();
+    }
+
+    private void LaunchVanilla_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isVanillaModeActive) LaunchModdedInternal();
+        else LaunchVanillaInternal();
+    }
+
+    private void LaunchModdedInternal()
+    {
         LaunchModePopup.IsOpen = false;
         try
         {
@@ -1080,7 +1483,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void LaunchVanilla_Click(object sender, RoutedEventArgs e)
+    private void LaunchVanillaInternal()
     {
         LaunchModePopup.IsOpen = false;
         try
@@ -1098,11 +1501,12 @@ public partial class MainWindow : Window
 
     // ==================== INSTALLED VIEW (UNIFIED TRACKED + MANUAL) ====================
 
-    private void RefreshInstalled_Click(object sender, RoutedEventArgs e)
+    private async void RefreshInstalled_Click(object sender, RoutedEventArgs e)
     {
         RefreshStatusBadges();
         RefreshInstalledView();
-        SetStatus("已刷新已安装 Mod 列表");
+        SetStatus(LocalizationService.T("已刷新本地列表，正在后台检测更新与兼容性…", "Refreshed local list; checking updates & compatibility..."));
+        await RunFullUpdateCheckAsync(isScheduled: false, silent: true);
     }
 
     private void RefreshInstalledView()
@@ -1143,12 +1547,15 @@ public partial class MainWindow : Window
                 endorsements = online.Endorsements;
                 if (online.UpdatedAt != default) updatedAt = online.UpdatedAt;
             }
-            else if (!string.IsNullOrWhiteSpace(rec.GitHubRepo) && _gitHubLatestCache.TryGetValue(rec.GitHubRepo, out var ghRel))
+            if (!string.IsNullOrWhiteSpace(rec.GitHubRepo) && _gitHubLatestCache.TryGetValue(rec.GitHubRepo, out var ghRel))
             {
-                latestVer = ghRel.TagName;
-                hasUpdate = NexusModsService.IsNewerVersion(rec.Version, ghRel.TagName);
-                downloads = ghRel.TotalDownloads;
-                if (ghRel.PublishedAt != default) updatedAt = ghRel.PublishedAt;
+                if (string.IsNullOrWhiteSpace(latestVer) || NexusModsService.IsNewerVersion(latestVer, ghRel.TagName))
+                {
+                    latestVer = ghRel.TagName;
+                    if (ghRel.PublishedAt != default) updatedAt = ghRel.PublishedAt;
+                }
+                if (NexusModsService.IsNewerVersion(rec.Version, ghRel.TagName)) hasUpdate = true;
+                if (downloads == 0) downloads = ghRel.TotalDownloads;
             }
             if (updatedAt == default && matched.Count > 0)
             {
@@ -1162,6 +1569,11 @@ public partial class MainWindow : Window
                             !string.Equals(displayedSummary, rec.Summary, StringComparison.Ordinal))
                 ? $"原文：{rec.Summary}"
                 : string.Empty;
+            var detailKey = !string.IsNullOrWhiteSpace(rec.GitHubRepo)
+                ? $"gh:{rec.GitHubRepo}"
+                : (rec.NexusModId.HasValue ? $"nx:{rec.NexusModId.Value}" : string.Empty);
+            var cachedDetail = string.IsNullOrEmpty(detailKey) ? null : ModDetailService.TryGetCached(detailKey);
+            var baseDesc = string.IsNullOrWhiteSpace(displayedSummary) ? $"来源文件：{rec.SourceFileName}" : displayedSummary;
 
             cards.Add(new InstalledCardItem
             {
@@ -1181,13 +1593,14 @@ public partial class MainWindow : Window
                 HasUpdate = hasUpdate,
                 LatestVersion = latestVer,
                 Subtitle = string.IsNullOrWhiteSpace(displayedSummary) ? $"来源：{rec.SourceFileName}" : displayedSummary,
-                DetailSummary = string.IsNullOrWhiteSpace(displayedSummary) ? $"来源文件：{rec.SourceFileName}" : displayedSummary,
+                DetailSummary = baseDesc,
                 OriginalSummaryLine = origLine,
+                HoverDescription = BuildHoverDescription(baseDesc, cachedDetail),
                 FilesSummary = $"包含文件 ({rec.ManagedFiles.Count})：\n" + string.Join("\n", rec.ManagedFiles.Take(12)),
                 IsExpanded = _expandedKeys.Contains(keyId),
                 ThumbnailSource = TryGetCachedThumb(rec.NexusModId.HasValue
                     ? $"nx:{rec.NexusModId.Value}"
-                    : (!string.IsNullOrWhiteSpace(rec.GitHubRepo) ? $"gh:{rec.GitHubRepo}" : string.Empty))
+                    : (!string.IsNullOrWhiteSpace(rec.GitHubRepo) ? $"gh:{rec.GitHubRepo}" : $"rec:{rec.Id}"))
             });
         }
 
@@ -1204,6 +1617,27 @@ public partial class MainWindow : Window
             var keyId = "man:" + p.RelativeKey;
             DateTime fileDate = default;
             try { fileDate = File.GetLastWriteTime(p.FullPath); } catch { }
+            var manualDesc = string.IsNullOrWhiteSpace(p.Description)
+                ? LocalizationService.T("手动放入 BepInEx\\plugins 的插件文件（未关联 Nexus ID，无法自动检测更新）。", "Manually placed plugin in BepInEx\\plugins (not linked to Nexus).")
+                : p.Description;
+            ImageSource? manualThumb = null;
+            var adjIcon = ModManifestService.FindAdjacentIcon(p.FullPath, PluginManagerService.GetPluginsDir(_settings.GameDirectory));
+            if (!string.IsNullOrWhiteSpace(adjIcon))
+            {
+                if (_thumbMemoryCache.TryGetValue(keyId, out var memManualImg))
+                {
+                    manualThumb = memManualImg;
+                }
+                else
+                {
+                    var loaded = LoadFrozenBitmap(adjIcon);
+                    if (loaded != null)
+                    {
+                        _thumbMemoryCache[keyId] = loaded;
+                        manualThumb = loaded;
+                    }
+                }
+            }
             cards.Add(new InstalledCardItem
             {
                 KeyId = keyId,
@@ -1217,14 +1651,17 @@ public partial class MainWindow : Window
                 MaxCatalogDownloads = maxCatalogDownloads,
                 Enabled = p.Enabled,
                 Subtitle = $"{p.RelativeKey}",
-                DetailSummary = string.IsNullOrWhiteSpace(p.Description) ? "手动放入 BepInEx\\plugins 的插件文件（未关联 Nexus ID，无法自动检测更新）。" : p.Description,
+                DetailSummary = manualDesc,
+                HoverDescription = manualDesc,
                 FilesSummary = $"文件：{p.FullPath}",
-                IsExpanded = _expandedKeys.Contains(keyId)
+                IsExpanded = _expandedKeys.Contains(keyId),
+                ThumbnailSource = manualThumb
             });
         }
 
         _installedCards = cards;
         InstalledBadgeText.Text = cards.Count.ToString();
+        UpdateCardSelectionStates();
 
         var updatableCount = cards.Count(c => c.HasUpdate);
         if (updatableCount > 0 && !_updateBannerDismissed)
@@ -1302,11 +1739,6 @@ public partial class MainWindow : Window
 
         var result = ordered.ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
         InstalledListControl.ItemsSource = result;
-
-        var enabledCount = _installedCards.Count(c => c.Enabled);
-        InstalledCountText.Text = string.IsNullOrEmpty(keyword)
-            ? LocalizationService.T($"共 {_installedCards.Count} 个 Mod，已启用 {enabledCount} 个", $"{_installedCards.Count} mods ({enabledCount} enabled)")
-            : LocalizationService.T($"搜索「{keyword}」：找到 {result.Count} / {_installedCards.Count} 个（已启用 {enabledCount} 个）", $"Search \"{keyword}\": {result.Count} / {_installedCards.Count}");
 
         if (_installedCards.Count == 0)
         {
@@ -1434,8 +1866,6 @@ public partial class MainWindow : Window
                 _settingsService.Save(_settings);
             }
 
-            var enabledCount = _installedCards.Count(c => c.Enabled);
-            InstalledCountText.Text = $"共 {_installedCards.Count} 个 Mod，已启用 {enabledCount} 个";
             RefreshCompatibilitySummary();
             SetStatus($"{(enable ? "已启用" : "已禁用")}：{card.Name}");
         }
@@ -1478,7 +1908,7 @@ public partial class MainWindow : Window
             "手动关联 Nexus Mods",
             $"请输入「{card.Name}」对应的 Nexus Mod ID（例如 31）或完整网址：",
             "") { Owner = this };
-        if (dlg.ShowDialog() != true) return;
+        if (ShowModalWithBackdrop(dlg) != true) return;
 
         var modId = ModAutoMatcherService.ParseNexusModIdInput(dlg.ResultText);
         if (!modId.HasValue)
@@ -1513,10 +1943,12 @@ public partial class MainWindow : Window
     private async void InstallFromGitHub_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new InputDialog(
-            "从 GitHub Release 安装 Mod",
-            "粘贴 GitHub 仓库地址（如 owner/repo 或 https://github.com/owner/repo）：",
-            "") { Owner = this };
-        if (dlg.ShowDialog() != true) return;
+            LocalizationService.T("从 GitHub Release 安装 Mod", "Install Mod from GitHub Release"),
+            LocalizationService.T("输入或粘贴 GitHub 仓库地址：", "Enter or paste a GitHub repository:"),
+            defaultValue: "",
+            placeholder: LocalizationService.T("owner/repo 或 https://github.com/owner/repo", "owner/repo or https://github.com/owner/repo"),
+            confirmText: LocalizationService.T("解析并安装", "Resolve & Install")) { Owner = this };
+        if (ShowModalWithBackdrop(dlg) != true) return;
 
         var slug = GitHubModService.NormalizeRepoSlug(dlg.ResultText);
         if (string.IsNullOrEmpty(slug))
@@ -1559,7 +1991,9 @@ public partial class MainWindow : Window
 
             var curated = GitHubModService.CurrentCuratedRepos.FirstOrDefault(b =>
                 string.Equals(b.RepoSlug, normalizedSlug, StringComparison.OrdinalIgnoreCase));
-            var onlineInfo = GitHubModService.ToOnlineModInfo(normalizedSlug, rel, curated);
+            int? stars = null;
+            try { stars = await GitHubModService.FetchRepoStarsAsync(normalizedSlug); } catch { }
+            var onlineInfo = GitHubModService.ToOnlineModInfo(normalizedSlug, rel, curated, stars: stars);
             int existingIdx = _gitHubCatalog.FindIndex(g =>
                 string.Equals(g.GitHubRepo, normalizedSlug, StringComparison.OrdinalIgnoreCase));
             if (existingIdx >= 0) _gitHubCatalog[existingIdx] = onlineInfo;
@@ -1568,6 +2002,7 @@ public partial class MainWindow : Window
 
             var pending = new PendingNexusInstall
             {
+                ModId = curated?.LinkedNexusModId,
                 GitHubRepo = normalizedSlug,
                 GitHubReleaseUrl = rel.HtmlUrl,
                 Name = !string.IsNullOrWhiteSpace(catalogHint?.Name)
@@ -1592,7 +2027,7 @@ public partial class MainWindow : Window
                 : null;
             if (!string.IsNullOrEmpty(cachedPkg))
             {
-                var outcome = PluginManagerService.ImportPackageWithTracking(cachedPkg, _settings.GameDirectory, _settings, pending);
+                var outcome = PluginManagerService.ImportPackageWithTracking(cachedPkg, _settings.GameDirectory, _settings, pending, thumbsCacheDir: _paths.ThumbsCacheDir);
                 FinalizeImport(outcome);
                 ShowToast(LocalizationService.T($"已从本地缓存秒装：{pending.Name} {pending.Version}", $"Installed from cache: {pending.Name} {pending.Version}"));
                 RenderOnlineList();
@@ -1636,7 +2071,7 @@ public partial class MainWindow : Window
         var card = _installedCards.FirstOrDefault(c => c.KeyId == keyId);
         if (card == null) return;
 
-        if (MessageBox.Show($"确定要卸载「{card.Name}」吗？\n（仅移除插件文件，会保留 BepInEx\\config 中的配置文件）", "确认卸载", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        if (ThemedMessageDialog.Show($"确定要卸载「{card.Name}」吗？\n（仅移除插件文件，会保留 BepInEx\\config 中的配置文件）", "确认卸载", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
 
         try
@@ -1784,7 +2219,7 @@ public partial class MainWindow : Window
             () => _installedCards)
         { Owner = this };
 
-        dlg.ShowDialog();
+        ShowModalWithBackdrop(dlg);
         RefreshInstalledView();
         if (dlg.PendingJumpCard != null)
         {
@@ -1925,6 +2360,10 @@ public partial class MainWindow : Window
                 OnlineSearchBox.Text = issue.QuickActionTarget ?? string.Empty;
                 return true;
 
+            case CompatibilityQuickActionKind.LaunchVanilla:
+                LaunchVanillaInternal();
+                return true;
+
             default:
                 return false;
         }
@@ -2007,48 +2446,64 @@ public partial class MainWindow : Window
 
     private async Task RunFullUpdateCheckAsync(bool isScheduled, bool silent)
     {
-        DetectAndRecordLocalBepInExVersion();
-        await RefreshOnlineCatalogAsync(silent: silent);
-        await RefreshGitHubCatalogAsync(forceRefresh: !isScheduled && !silent);
-        await CheckLatestBepInExAsync();
-
-        // Auto-link manually dropped DLLs to Nexus catalog
-        int linkedNow = 0;
-        if (_settings.AutoLinkManualPlugins && _onlineCatalog.Count > 0)
+        if (_isCheckingUpdates) return;
+        _isCheckingUpdates = true;
+        try
         {
-            linkedNow = ModAutoMatcherService.AutoLinkUnmatchedPlugins(_settings.GameDirectory, _settings, _onlineCatalog);
+            DetectAndRecordLocalBepInExVersion();
+            await RefreshOnlineCatalogAsync(silent: silent);
+            await RefreshGitHubCatalogAsync(forceRefresh: !isScheduled && !silent);
+            await CheckLatestBepInExAsync();
+
+            // Auto-link manually dropped DLLs to Nexus catalog
+            int linkedNow = 0;
+            if (_settings.AutoLinkManualPlugins && _onlineCatalog.Count > 0)
+            {
+                linkedNow = ModAutoMatcherService.AutoLinkUnmatchedPlugins(_settings.GameDirectory, _settings, _onlineCatalog);
+                if (linkedNow > 0)
+                {
+                    _settingsService.Save(_settings);
+                }
+            }
+
+            RefreshStatusBadges();
+            RefreshInstalledView();
+            RenderOnlineList();
+            UpdateBepInExOnlineCard();
+
+            int modUpdates = _installedCards.Count(c => c.HasUpdate);
+            bool bepUpdate = !string.IsNullOrWhiteSpace(_settings.InstalledBepInExVersion) &&
+                             _latestBepInEx != null &&
+                             BepInExDownloaderService.IsNewerBuild(_settings.InstalledBepInExVersion, _latestBepInEx.VersionLabel);
+
             if (linkedNow > 0)
             {
-                _settingsService.Save(_settings);
+                ShowToast($"已自动关联 {linkedNow} 个手动放入的 Mod 到 Nexus Mods");
+            }
+            else if (isScheduled && (modUpdates > 0 || bepUpdate))
+            {
+                var parts = new List<string>();
+                if (modUpdates > 0) parts.Add($"{modUpdates} 个 Mod");
+                if (bepUpdate) parts.Add($"BepInEx 6 ({_latestBepInEx!.VersionLabel})");
+                ShowToast($"定时检查发现 {string.Join(" 和 ", parts)} 有新版本可用", isWarning: true);
+            }
+            else if (!silent)
+            {
+                if (modUpdates == 0 && !bepUpdate)
+                    ShowToast("全部 Mod 与 BepInEx 6 均已是最新版本");
+                else
+                    ShowToast($"发现 {modUpdates} 个 Mod{(bepUpdate ? " 及 BepInEx 6" : "")} 有新版本可用", isWarning: true);
+            }
+            else
+            {
+                SetStatus(LocalizationService.T(
+                    $"已自动检测：{_installedCards.Count} 个 Mod{(modUpdates > 0 ? $"（{modUpdates} 个可更新）" : "（均最新）")}",
+                    $"Auto-checked: {_installedCards.Count} mods ({modUpdates} updatable)"));
             }
         }
-
-        RefreshInstalledView();
-        RenderOnlineList();
-        UpdateBepInExOnlineCard();
-
-        int modUpdates = _installedCards.Count(c => c.HasUpdate);
-        bool bepUpdate = !string.IsNullOrWhiteSpace(_settings.InstalledBepInExVersion) &&
-                         _latestBepInEx != null &&
-                         BepInExDownloaderService.IsNewerBuild(_settings.InstalledBepInExVersion, _latestBepInEx.VersionLabel);
-
-        if (linkedNow > 0)
+        finally
         {
-            ShowToast($"已自动关联 {linkedNow} 个手动放入的 Mod 到 Nexus Mods");
-        }
-        else if (isScheduled && (modUpdates > 0 || bepUpdate))
-        {
-            var parts = new List<string>();
-            if (modUpdates > 0) parts.Add($"{modUpdates} 个 Mod");
-            if (bepUpdate) parts.Add($"BepInEx 6 ({_latestBepInEx!.VersionLabel})");
-            ShowToast($"定时检查发现 {string.Join(" 和 ", parts)} 有新版本可用", isWarning: true);
-        }
-        else if (!silent)
-        {
-            if (modUpdates == 0 && !bepUpdate)
-                ShowToast("全部 Mod 与 BepInEx 6 均已是最新版本");
-            else
-                ShowToast($"发现 {modUpdates} 个 Mod{(bepUpdate ? " 及 BepInEx 6" : "")} 有新版本可用", isWarning: true);
+            _isCheckingUpdates = false;
         }
     }
 
@@ -2064,14 +2519,14 @@ public partial class MainWindow : Window
     {
         try
         {
-            OnlineStatusText.Text = LocalizationService.T("正在从 Nexus Mods 与 GitHub 获取《失落城堡2》模组列表…", "Fetching Lost Castle 2 mods from Nexus & GitHub...");
+            if (!silent) SetStatus(LocalizationService.T("正在刷新在线商店…", "Refreshing online store..."));
             var mods = await NexusModsService.FetchCatalogAsync();
             _onlineCatalog = mods;
             ApplyLinkedNexusCoversToGitHub();
             OnlineBadgeText.Text = (_onlineCatalog.Count + _gitHubCatalog.Count).ToString();
             RefreshInstalledView();
             RenderOnlineList();
-            if (!LocalizationService.IsEnglish)
+            if (_settings.TranslateDescriptions)
             {
                 _ = TranslateMissingCatalogSummariesAsync(mods);
             }
@@ -2079,7 +2534,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            OnlineStatusText.Text = LocalizationService.T($"加载在线列表失败：{ex.Message}", $"Failed to load catalog: {ex.Message}");
+            SetStatus(LocalizationService.T($"加载在线列表失败：{ex.Message}", $"Failed to load catalog: {ex.Message}"));
             if (!silent) ShowError(LocalizationService.T("在线商店加载失败", "Failed to Load Online Store"), ex);
         }
     }
@@ -2109,6 +2564,9 @@ public partial class MainWindow : Window
         {
             return;
         }
+
+        _isLoadingGitHubCatalog = true;
+        if (OnlineSourceCombo?.SelectedIndex == 2) RenderOnlineList();
 
         try
         {
@@ -2146,11 +2604,15 @@ public partial class MainWindow : Window
 
             OnlineBadgeText.Text = (_onlineCatalog.Count + _gitHubCatalog.Count).ToString();
             RefreshInstalledView();
-            RenderOnlineList();
         }
         catch
         {
             // Keep existing list cleanly if GitHub fails
+        }
+        finally
+        {
+            _isLoadingGitHubCatalog = false;
+            RenderOnlineList();
         }
     }
 
@@ -2173,8 +2635,24 @@ public partial class MainWindow : Window
         RenderOnlineList();
     }
 
+    private void OnlineFiltersBtn_Click(object sender, RoutedEventArgs e)
+    {
+        OnlineFiltersPopup.IsOpen = !OnlineFiltersPopup.IsOpen;
+    }
+
+    private void UpdateOnlineFiltersBadge()
+    {
+        if (OnlineFiltersCountBadge == null || OnlineFiltersCountText == null) return;
+        int count = 0;
+        if (HideForeignLangCheck?.IsChecked == true) count++;
+        if (HideStaleModsCheck?.IsChecked == true) count++;
+        OnlineFiltersCountText.Text = count.ToString();
+        OnlineFiltersCountBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void OnlineFilter_Changed(object sender, RoutedEventArgs e)
     {
+        UpdateOnlineFiltersBadge();
         if (OnlineListControl == null) return;
         RenderOnlineList();
     }
@@ -2276,6 +2754,16 @@ public partial class MainWindow : Window
             .GroupBy(r => r.GitHubRepo, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
+        var linkedNexusByRepo = GitHubModService.CurrentCuratedRepos
+            .Where(c => c.LinkedNexusModId.HasValue)
+            .GroupBy(c => c.RepoSlug, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().LinkedNexusModId!.Value, StringComparer.OrdinalIgnoreCase);
+
+        var linkedRepoByNexusId = GitHubModService.CurrentCuratedRepos
+            .Where(c => c.LinkedNexusModId.HasValue)
+            .GroupBy(c => c.LinkedNexusModId!.Value)
+            .ToDictionary(g => g.Key, g => g.First().RepoSlug);
+
         var orderedList = ordered.ToList();
         int maxCatalogDownloads = orderedList.Count > 0
             ? Math.Max(1, _onlineCatalog.Concat(_gitHubCatalog).Select(m => m.Downloads).DefaultIfEmpty(1).Max())
@@ -2283,29 +2771,40 @@ public partial class MainWindow : Window
 
         var cards = orderedList.Select(m =>
         {
-            string actionText = m.IsGitHub ? "直链安装" : "安装";
+            string actionText = LocalizationService.T("安装", "Install");
             bool actionEnabled = true;
 
             InstalledModRecord? installed = null;
             if (m.IsGitHub)
             {
-                trackedByGitHub.TryGetValue(m.GitHubRepo, out installed);
+                if (!trackedByGitHub.TryGetValue(m.GitHubRepo, out installed) &&
+                    linkedNexusByRepo.TryGetValue(m.GitHubRepo, out var linkedNexusId))
+                {
+                    trackedByModId.TryGetValue(linkedNexusId, out installed);
+                }
             }
             else
             {
-                trackedByModId.TryGetValue(m.ModId, out installed);
+                if (!trackedByModId.TryGetValue(m.ModId, out installed) &&
+                    linkedRepoByNexusId.TryGetValue(m.ModId, out var linkedRepo))
+                {
+                    trackedByGitHub.TryGetValue(linkedRepo, out installed);
+                }
             }
 
+            bool isInstalledUpToDate = false;
             if (installed != null)
             {
                 if (!string.IsNullOrWhiteSpace(m.Version) && NexusModsService.IsNewerVersion(installed.Version, m.Version))
                 {
-                    actionText = m.Version.StartsWith('v') ? $"更新到 {m.Version}" : $"更新到 v{m.Version}";
+                    var badgeVer = FormatVersionBadge(m.Version);
+                    actionText = LocalizationService.T($"更新到 {badgeVer}", $"Update to {badgeVer}");
                 }
                 else
                 {
-                    actionText = "已安装 ✓";
+                    actionText = LocalizationService.T("已安装 ✓", "Installed ✓");
                     actionEnabled = false;
+                    isInstalledUpToDate = true;
                 }
             }
 
@@ -2313,6 +2812,14 @@ public partial class MainWindow : Window
             string dispSummary = m.IsGitHub
                 ? m.Summary
                 : _translationService.GetDisplaySummary(m.ModId, m.Summary, _settings.TranslateDescriptions);
+            string origLine = (!m.IsGitHub && !string.IsNullOrWhiteSpace(m.Summary) &&
+                               !string.Equals(dispSummary, m.Summary, StringComparison.Ordinal))
+                ? $"原文：{m.Summary}"
+                : string.Empty;
+            var cachedDetail = ModDetailService.TryGetCached(cardId);
+            string baseDesc = string.IsNullOrWhiteSpace(dispSummary)
+                ? LocalizationService.T("（暂无简介）", "(No description)")
+                : dispSummary;
 
             return new OnlineCardItem
             {
@@ -2321,23 +2828,66 @@ public partial class MainWindow : Window
                 Info = m,
                 MaxCatalogDownloads = maxCatalogDownloads,
                 DisplaySummary = dispSummary,
+                HoverDescription = BuildHoverDescription(baseDesc, cachedDetail),
+                HoverOriginalLine = origLine,
                 ActionText = actionText,
                 ActionEnabled = actionEnabled,
+                IsInstalledUpToDate = isInstalledUpToDate,
                 ThumbnailSource = TryGetCachedThumb(cardId)
             };
         }).ToList();
 
-        int totalAll = _onlineCatalog.Count + _gitHubCatalog.Count;
-        if (totalAll > 0)
+        _renderedOnlineCards = cards;
+        UpdateCardSelectionStates();
+        OnlineListControl.ItemsSource = cards;
+
+        if (OnlineEmptyStatePanel != null)
         {
-            OnlineStatusText.Text = string.IsNullOrEmpty(keyword)
-                ? $"已同步在线商店：Nexus {_onlineCatalog.Count} 个 + GitHub {_gitHubCatalog.Count} 个（GitHub 卡片支持免登录一键直下）"
-                : $"搜索「{keyword}」：找到 {cards.Count} / {totalAll} 个结果（名称匹配优先）";
+            OnlineEmptyStatePanel.Visibility = cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (cards.Count == 0)
+            {
+                bool hasFilters = !string.IsNullOrEmpty(keyword) ||
+                                  sourceIdx != 0 ||
+                                  _activeOnlineCategory != OnlineModCategory.All ||
+                                  hideStale;
+                if (_isLoadingGitHubCatalog && sourceIdx == 2)
+                {
+                    OnlineEmptyTitleText.Text = LocalizationService.T("正在同步 GitHub 模组列表…", "Syncing GitHub mods…");
+                    OnlineEmptyDescText.Text = LocalizationService.T("正在并行拉取最新 Release 与星标，请稍候。", "Fetching latest releases and stars in parallel.");
+                    OnlineEmptyActionsPanel.Visibility = Visibility.Collapsed;
+                }
+                else if (sourceIdx == 2)
+                {
+                    OnlineEmptyTitleText.Text = LocalizationService.T("暂无来自 GitHub 的模组", "No GitHub mods found");
+                    OnlineEmptyDescText.Text = LocalizationService.T("当前没有匹配的 GitHub 模组，或被上方筛选条件隐藏。", "No matching GitHub mods, or they are hidden by current filters.");
+                    OnlineEmptyActionsPanel.Visibility = Visibility.Visible;
+                    OnlineEmptyAddGitHubBtn.Style = (Style)FindResource("PrimaryButton");
+                    OnlineEmptyResetBtn.Style = (Style)FindResource("SecondaryButton");
+                    OnlineEmptyResetBtn.Visibility = hasFilters ? Visibility.Visible : Visibility.Collapsed;
+                }
+                else
+                {
+                    OnlineEmptyTitleText.Text = LocalizationService.T("暂无符合条件的模组", "No matching mods");
+                    OnlineEmptyDescText.Text = LocalizationService.T("请尝试更换关键词，或清除上方分类与来源筛选条件。", "Try another keyword or clear the active category/source filters.");
+                    OnlineEmptyActionsPanel.Visibility = Visibility.Visible;
+                    OnlineEmptyAddGitHubBtn.Style = (Style)FindResource("SecondaryButton");
+                    OnlineEmptyResetBtn.Style = (Style)FindResource("PrimaryButton");
+                    OnlineEmptyResetBtn.Visibility = hasFilters ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
         }
 
-        _renderedOnlineCards = cards;
-        OnlineListControl.ItemsSource = cards;
         _ = LoadThumbnailsForOnlineAsync(cards);
+    }
+
+    private void ResetOnlineFilters_Click(object sender, RoutedEventArgs e)
+    {
+        OnlineSearchBox.Text = string.Empty;
+        OnlineSourceCombo.SelectedIndex = 0;
+        CatAllBtn.IsChecked = true;
+        HideStaleModsCheck.IsChecked = false;
+        _activeOnlineCategory = OnlineModCategory.All;
+        RenderOnlineList();
     }
 
     private async Task CheckLatestBepInExAsync()
@@ -2355,9 +2905,9 @@ public partial class MainWindow : Window
 
     private void UpdateBepInExOnlineCard()
     {
+        if (BepInExCardDesc == null || BepInExVersionBadge == null || BepInExInstallBtn == null) return;
         var status = GameLocator.InspectGameDirectory(_settings.GameDirectory);
         var localVer = BepInExDownloaderService.DetectInstalledBepInExVersion(_settings.GameDirectory) ?? _settings.InstalledBepInExVersion;
-        var latestVer = _latestBepInEx?.VersionLabel ?? "最新构建";
         bool hasUpdate = status.IsBepInExInstalled &&
                          !string.IsNullOrWhiteSpace(localVer) &&
                          _latestBepInEx != null &&
@@ -2370,13 +2920,20 @@ public partial class MainWindow : Window
                 BepInExVersionBadge.Visibility = Visibility.Visible;
                 BepInExVersionBadge.Background = new SolidColorBrush(Color.FromRgb(0x4A, 0x39, 0x12));
                 BepInExVersionBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xD8, 0x7A));
-                BepInExVersionBadgeText.Text = $"可更新：{localVer} → {latestVer}";
-                BepInExCardDesc.Text = $"检测到官方新构建 {latestVer}（当前已装 {localVer}），点击右侧一键更新。";
-                BepInExInstallBtn.Content = "一键更新框架";
+                BepInExVersionBadgeText.Text = LocalizationService.T($"可更新：{localVer} → {_latestBepInEx!.VersionLabel}", $"Update: {localVer} → {_latestBepInEx!.VersionLabel}");
+                BepInExCardDesc.Text = LocalizationService.T($"发现新版本 {_latestBepInEx.VersionLabel}", $"New build {_latestBepInEx.VersionLabel} available");
+                BepInExCardDesc.Visibility = Visibility.Visible;
+                BepInExInstallBtn.Content = LocalizationService.T("更新框架", "Update");
+                BepInExInstallBtn.Style = (Style)FindResource("PrimaryButton");
+                if (SettingsDownloadBepBtn != null)
+                {
+                    SettingsDownloadBepBtn.Content = LocalizationService.T($"更新 BepInEx 6 ({_latestBepInEx.VersionLabel})", $"Update BepInEx 6 ({_latestBepInEx.VersionLabel})");
+                    SettingsDownloadBepBtn.Style = (Style)FindResource("PrimaryButton");
+                }
 
                 if (!_bepUpdateBannerDismissed)
                 {
-                    BepInExUpdateBannerText.Text = $"BepInEx 6 框架有新版本可用：{localVer} → {latestVer}";
+                    BepInExUpdateBannerText.Text = LocalizationService.T($"BepInEx 6 框架有新版本可用：{localVer} → {_latestBepInEx.VersionLabel}", $"BepInEx 6 update available: {localVer} → {_latestBepInEx.VersionLabel}");
                     BepInExUpdateBanner.Visibility = Visibility.Visible;
                 }
             }
@@ -2385,9 +2942,23 @@ public partial class MainWindow : Window
                 BepInExVersionBadge.Visibility = !string.IsNullOrWhiteSpace(localVer) ? Visibility.Visible : Visibility.Collapsed;
                 BepInExVersionBadge.Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x35, 0x29));
                 BepInExVersionBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0x6E, 0xE7, 0xA8));
-                BepInExVersionBadgeText.Text = $"已装 {localVer}";
-                BepInExCardDesc.Text = $"✅ 已安装最新 BepInEx 6{(string.IsNullOrWhiteSpace(localVer) ? "" : $"（{localVer}）")}  ·  官方最新：{latestVer}";
-                BepInExInstallBtn.Content = "重新下载 / 更新框架";
+                BepInExVersionBadgeText.Text = LocalizationService.T($"已装 {localVer}", localVer ?? "Installed");
+                if (_latestBepInEx != null)
+                {
+                    BepInExCardDesc.Text = LocalizationService.T("已是最新构建", "Up to date");
+                    BepInExCardDesc.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    BepInExCardDesc.Visibility = Visibility.Collapsed;
+                }
+                BepInExInstallBtn.Content = LocalizationService.T("重新安装", "Reinstall");
+                BepInExInstallBtn.Style = (Style)FindResource("SecondaryButton");
+                if (SettingsDownloadBepBtn != null)
+                {
+                    SettingsDownloadBepBtn.Content = LocalizationService.T("检查更新 / 重新安装 BepInEx 6", "Check Updates / Reinstall BepInEx 6");
+                    SettingsDownloadBepBtn.Style = (Style)FindResource("SecondaryButton");
+                }
                 BepInExUpdateBanner.Visibility = Visibility.Collapsed;
             }
         }
@@ -2395,8 +2966,17 @@ public partial class MainWindow : Window
         {
             BepInExVersionBadge.Visibility = Visibility.Collapsed;
             BepInExUpdateBanner.Visibility = Visibility.Collapsed;
-            BepInExCardDesc.Text = $"尚未安装！官方最新：{latestVer}（来自 builds.bepinex.dev，点击即可自动下载并解压到游戏目录）";
-            BepInExInstallBtn.Content = "一键下载并安装";
+            BepInExCardDesc.Text = _latestBepInEx != null
+                ? LocalizationService.T($"未安装 · 最新 {_latestBepInEx.VersionLabel}", $"Not installed · Latest {_latestBepInEx.VersionLabel}")
+                : LocalizationService.T("尚未安装", "Not installed");
+            BepInExCardDesc.Visibility = Visibility.Visible;
+            BepInExInstallBtn.Content = LocalizationService.T("下载并安装", "Install");
+            BepInExInstallBtn.Style = (Style)FindResource("PrimaryButton");
+            if (SettingsDownloadBepBtn != null)
+            {
+                SettingsDownloadBepBtn.Content = LocalizationService.T("一键在线下载最新版 BepInEx 6", "Download Latest BepInEx 6");
+                SettingsDownloadBepBtn.Style = (Style)FindResource("PrimaryButton");
+            }
         }
     }
 
@@ -2513,7 +3093,7 @@ public partial class MainWindow : Window
                 : null;
             if (!string.IsNullOrEmpty(cachedPkg))
             {
-                var outcome = PluginManagerService.ImportPackageWithTracking(cachedPkg, _settings.GameDirectory, _settings, pending);
+                var outcome = PluginManagerService.ImportPackageWithTracking(cachedPkg, _settings.GameDirectory, _settings, pending, thumbsCacheDir: _paths.ThumbsCacheDir);
                 FinalizeImport(outcome);
                 ShowToast(LocalizationService.T($"已从本地缓存秒装：{pending.Name} v{pending.Version}", $"Installed from cache: {pending.Name} v{pending.Version}"));
                 return;
@@ -2545,8 +3125,8 @@ public partial class MainWindow : Window
                     "如未登录请先登录 Nexus（自动记住）；点击「Slow Download」开始下载后此窗口会自动隐藏，仅在主界面显示进度并自动安装。",
                     _paths.WebView2DataDir,
                     autoCloseOnDownloadComplete: true,
-                    hideOnDownloadStart: true)
-                { Owner = this };
+                    hideOnDownloadStart: true);
+                PositionWindowCenteredOverMain(dlg);
 
                 _visibleWebDialog = dlg;
 
@@ -2570,7 +3150,7 @@ public partial class MainWindow : Window
                     {
                         if (File.Exists(downloadedPath))
                         {
-                            var outcome = PluginManagerService.ImportPackageWithTracking(downloadedPath, _settings.GameDirectory, _settings, pending);
+                            var outcome = PluginManagerService.ImportPackageWithTracking(downloadedPath, _settings.GameDirectory, _settings, pending, thumbsCacheDir: _paths.ThumbsCacheDir);
                             FinalizeImport(outcome);
                             SetStatus($"✅ {outcome.Message}");
                         }
@@ -2615,6 +3195,7 @@ public partial class MainWindow : Window
                 };
 
                 dlg.Show();
+                dlg.Activate();
                 return;
             }
 
@@ -2664,7 +3245,7 @@ public partial class MainWindow : Window
                 break;
 
             case Lc2UriActionKind.InstallGitHub when !string.IsNullOrWhiteSpace(action.GitHubRepo):
-                if (MessageBox.Show(
+                if (ThemedMessageDialog.Show(
                         LocalizationService.T(
                             $"收到外部一键安装链接：\n\n确定从 GitHub 安装「{action.GitHubRepo}」最新版本吗？",
                             $"External install link received:\n\nInstall the latest release from GitHub repository '{action.GitHubRepo}'?"),
@@ -2710,7 +3291,7 @@ public partial class MainWindow : Window
                     }
                     ShowToast(LocalizationService.T($"已定位 Nexus #{found.ModId}：{found.Name}", $"Opened Nexus #{found.ModId}: {found.Name}"));
                 }
-                else if (MessageBox.Show(
+                else if (ThemedMessageDialog.Show(
                              LocalizationService.T(
                                  $"在线列表暂未收录 Nexus Mod #{action.NexusModId.Value}，是否在浏览器中打开页面？",
                                  $"Nexus Mod #{action.NexusModId.Value} was not found in the catalog. Open its web page?"),
@@ -2727,7 +3308,7 @@ public partial class MainWindow : Window
                 try
                 {
                     var payload = PresetShareService.ParseExportOrShareCode(action.ShareCode);
-                    if (MessageBox.Show(
+                    if (ThemedMessageDialog.Show(
                             LocalizationService.T(
                                 $"收到外部一键方案链接：\n\n方案名称：{payload.PresetName}\n包含 Mod 数：{payload.Mods.Count}\n\n确定导入并切换至该方案吗？",
                                 $"External profile link received:\n\nName: {payload.PresetName}\nMods: {payload.Mods.Count}\n\nImport and switch to this profile?"),
@@ -2758,7 +3339,7 @@ public partial class MainWindow : Window
 
         if (string.IsNullOrWhiteSpace(_settings.NexusApiKey))
         {
-            MessageBox.Show("收到 Nexus Mods 的 nxm:// 下载请求，但尚未在「设置」页填入 Nexus Personal API Key。\n请先填入并验证 API Key，或直接用浏览器下载（本软件会自动监听下载文件夹）。", "需要 API Key", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.Show("收到 Nexus Mods 的 nxm:// 下载请求，但尚未在「设置」页填入 Nexus Personal API Key。\n请先填入并验证 API Key，或直接用浏览器下载（本软件会自动监听下载文件夹）。", "需要 API Key", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -2804,7 +3385,7 @@ public partial class MainWindow : Window
                 ModCacheService.StorePackage(tempPath, _paths.ModCacheDir, pending.ModId, pending.GitHubRepo, pending.Version);
                 RefreshModCacheStats();
             }
-            var outcome = PluginManagerService.ImportPackageWithTracking(tempPath, _settings.GameDirectory, _settings, pending);
+            var outcome = PluginManagerService.ImportPackageWithTracking(tempPath, _settings.GameDirectory, _settings, pending, thumbsCacheDir: _paths.ThumbsCacheDir);
             FinalizeImport(outcome);
             ClearPendingInstall();
         }
@@ -2859,7 +3440,7 @@ public partial class MainWindow : Window
                     ModCacheService.StorePackage(fullPath, _paths.ModCacheDir, matchedMeta.ModId, matchedMeta.GitHubRepo, matchedMeta.Version);
                     RefreshModCacheStats();
                 }
-                var outcome = PluginManagerService.ImportPackageWithTracking(fullPath, _settings.GameDirectory, _settings, matchedMeta);
+                var outcome = PluginManagerService.ImportPackageWithTracking(fullPath, _settings.GameDirectory, _settings, matchedMeta, thumbsCacheDir: _paths.ThumbsCacheDir);
                 ClearPendingInstall();
                 FinalizeImport(outcome);
                 SetStatus($"已自动导入下载文件：{outcome.Message}");
@@ -2946,10 +3527,10 @@ public partial class MainWindow : Window
             if (ct.IsCancellationRequested) return;
             if (card.ThumbnailSource != null || card.TrackedRecord == null) continue;
 
-            string? cacheKey = card.NexusModId is int modId
+            var picUrl = card.TrackedRecord.PictureUrl;
+            string cacheKey = card.NexusModId is int modId
                 ? $"nx:{modId}"
-                : (!string.IsNullOrWhiteSpace(card.GitHubRepo) ? $"gh:{card.GitHubRepo}" : null);
-            if (string.IsNullOrEmpty(cacheKey)) continue;
+                : (!string.IsNullOrWhiteSpace(card.GitHubRepo) ? $"gh:{card.GitHubRepo}" : $"rec:{card.TrackedRecord.Id}");
 
             if (_thumbMemoryCache.TryGetValue(cacheKey, out var memImg))
             {
@@ -2957,9 +3538,23 @@ public partial class MainWindow : Window
                 continue;
             }
 
-            string? path = card.NexusModId is int nxId
-                ? await NexusModsService.GetOrDownloadThumbnailAsync(card.TrackedRecord.PictureUrl, nxId, _paths.ThumbsCacheDir, ct)
-                : await GitHubModService.GetOrDownloadCoverAsync(card.TrackedRecord.PictureUrl, card.GitHubRepo, _paths.ThumbsCacheDir, ct);
+            string? path = null;
+            if (!string.IsNullOrWhiteSpace(picUrl) &&
+                !picUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !picUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(picUrl))
+            {
+                path = picUrl;
+            }
+            else if (card.NexusModId is int nxId)
+            {
+                path = await NexusModsService.GetOrDownloadThumbnailAsync(picUrl, nxId, _paths.ThumbsCacheDir, ct);
+            }
+            else if (!string.IsNullOrWhiteSpace(card.GitHubRepo))
+            {
+                path = await GitHubModService.GetOrDownloadCoverAsync(picUrl, card.GitHubRepo, _paths.ThumbsCacheDir, ct);
+            }
+
             if (ct.IsCancellationRequested || path == null) continue;
             var img = LoadFrozenBitmap(path);
             if (img != null)
@@ -3033,22 +3628,29 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() == true) ImportFiles(dlg.FileNames);
     }
 
-    private void DropZone_Click(object sender, MouseButtonEventArgs e) => ImportMod_Click(sender, e);
-
     private void Window_DragOver(object sender, DragEventArgs e)
     {
         if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
             e.Effects = DragDropEffects.Copy;
-            DropZoneBorder.BorderBrush = (Brush)FindResource("AccentBlueBrush");
+            DragDropOverlay.Visibility = Visibility.Visible;
         }
-        else e.Effects = DragDropEffects.None;
+        else
+        {
+            e.Effects = DragDropEffects.None;
+            DragDropOverlay.Visibility = Visibility.Collapsed;
+        }
         e.Handled = true;
+    }
+
+    private void Window_DragLeave(object sender, DragEventArgs e)
+    {
+        DragDropOverlay.Visibility = Visibility.Collapsed;
     }
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
-        DropZoneBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x41, 0x5C));
+        DragDropOverlay.Visibility = Visibility.Collapsed;
         if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
             ImportFiles(files);
     }
@@ -3078,7 +3680,7 @@ public partial class MainWindow : Window
                     }
                 }
 
-                var outcome = PluginManagerService.ImportPackageWithTracking(path, _settings.GameDirectory, _settings, meta);
+                var outcome = PluginManagerService.ImportPackageWithTracking(path, _settings.GameDirectory, _settings, meta, thumbsCacheDir: _paths.ThumbsCacheDir);
                 if (_settings.EnableModCache && !outcome.IsBepInExRuntime && outcome.Record != null)
                 {
                     ModCacheService.StorePackage(path, _paths.ModCacheDir, outcome.Record.NexusModId, outcome.Record.GitHubRepo, outcome.Record.Version);
@@ -3188,7 +3790,7 @@ public partial class MainWindow : Window
         if (CfgFileListBox == null) return;
         var filter = CfgFileFilterBox.Text.Trim();
         var prevPath = _activeCfg?.FilePath;
-        bool useZh = !LocalizationService.IsEnglish;
+        bool useZh = _settings.TranslateDescriptions;
         bool sortByRecent = (CfgFileSortCombo?.SelectedIndex ?? 0) == 0;
 
         var items = _cfgDocuments
@@ -3254,28 +3856,53 @@ public partial class MainWindow : Window
     private void MarkCfgDirty(bool dirty)
     {
         _isActiveCfgDirty = dirty;
+        if (_lastSelectedCfgItem != null)
+        {
+            foreach (var it in _cfgFileItems)
+                it.IsDirty = false;
+            _lastSelectedCfgItem.IsDirty = dirty;
+        }
         UpdateSaveButtonDirtyStyle();
+    }
+
+    private void RecomputeActiveCfgDirty()
+    {
+        bool anyDirty = false;
+        foreach (var kv in _cfgOriginalValues)
+        {
+            if (!string.Equals(kv.Key.Value, kv.Value, StringComparison.Ordinal))
+            {
+                anyDirty = true;
+                break;
+            }
+        }
+        MarkCfgDirty(anyDirty);
     }
 
     private void UpdateSaveButtonDirtyStyle()
     {
         if (CfgSaveBtn == null) return;
+        CfgSaveBtn.IsEnabled = _isActiveCfgDirty;
         if (_isActiveCfgDirty)
         {
             CfgSaveBtn.Content = LocalizationService.T("● 保存更改", "● Save Changes");
-            CfgSaveBtn.Background = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x18));
         }
         else
         {
             CfgSaveBtn.Content = LocalizationService.T("保存更改", "Save");
-            CfgSaveBtn.Background = (Brush)FindResource("AccentBlueBrush");
         }
+        CfgSaveBtn.Background = (Brush)FindResource("AccentBlueBrush");
+    }
+
+    private void CfgMoreBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CfgMorePopup.IsOpen = !CfgMorePopup.IsOpen;
     }
 
     private bool ConfirmDiscardOrSaveDirtyCfg()
     {
         if (!_isActiveCfgDirty || _activeCfg == null) return true;
-        var res = MessageBox.Show(
+        var res = ThemedMessageDialog.Show(
             LocalizationService.T(
                 $"当前配置「{_activeCfg.FileName}」有未保存的修改。\n\n点「是」保存并继续，点「否」放弃修改，点「取消」留在此页。",
                 $"Unsaved changes in '{_activeCfg.FileName}'.\n\nYes = Save, No = Discard, Cancel = Stay."),
@@ -3326,8 +3953,14 @@ public partial class MainWindow : Window
         }
 
         CfgEmptyHint.Visibility = Visibility.Collapsed;
+        if (!_isActiveCfgDirty)
+        {
+            _cfgOriginalValues = _activeCfg.Sections
+                .SelectMany(s => s.Entries)
+                .ToDictionary(en => en, en => en.Value);
+        }
         var keyword = CfgSearchBox.Text.Trim();
-        bool useZh = !LocalizationService.IsEnglish;
+        bool useZh = _settings.TranslateDescriptions;
         _suppressCfgEvents = true;
 
         foreach (var section in _activeCfg.Sections)
@@ -3368,9 +4001,8 @@ public partial class MainWindow : Window
 
             var headerBorder = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(0x18, 0x20, 0x30)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x2A, 0x36, 0x4E)),
-                BorderThickness = new Thickness(1),
+                Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x23, 0x33)),
+                BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 7, 10, 7),
                 Margin = new Thickness(0, 8, 0, 6),
@@ -3428,38 +4060,85 @@ public partial class MainWindow : Window
         {
             foreach (var en in sec.Entries)
             {
-                if (_ipcCts.IsCancellationRequested || _activeCfg != doc || LocalizationService.IsEnglish) return;
+                if (_ipcCts.IsCancellationRequested || _activeCfg != doc || !_settings.TranslateDescriptions) return;
                 if (!CfgTranslationService.NeedsRemoteTranslation(sec.Name, en.Key, en.Description, _translationService)) continue;
                 var res = await _translationService.TranslateAndCacheAsync(null, en.Description, _ipcCts.Token);
                 if (!string.IsNullOrWhiteSpace(res)) anyUpdated = true;
             }
         }
 
-        if (anyUpdated && _activeCfg == doc && !LocalizationService.IsEnglish)
+        if (anyUpdated && _activeCfg == doc && _settings.TranslateDescriptions)
         {
             Dispatcher.Invoke(RenderActiveCfg);
         }
+    }
+
+    private sealed record CfgOptionItem(string RawValue, string DisplayLabel);
+
+    private static bool IsKeyCodeSetting(CfgEntry entry) =>
+        entry.SettingType.Contains("KeyCode", StringComparison.OrdinalIgnoreCase) ||
+        entry.AcceptableValues.Any(v =>
+            v.Equals("Alpha1", StringComparison.OrdinalIgnoreCase) ||
+            v.Equals("LeftAlt", StringComparison.OrdinalIgnoreCase));
+
+    private static string FormatFriendlyCfgChoice(CfgEntry entry, string rawValue, bool useZh)
+    {
+        if (string.IsNullOrWhiteSpace(rawValue) || !IsKeyCodeSetting(entry)) return rawValue;
+
+        if (rawValue.Length == 6 && rawValue.StartsWith("Alpha", StringComparison.OrdinalIgnoreCase) && char.IsDigit(rawValue[5]))
+            return $"{rawValue[5]} ({rawValue})";
+        if (rawValue.Length == 7 && rawValue.StartsWith("Keypad", StringComparison.OrdinalIgnoreCase) && char.IsDigit(rawValue[6]))
+            return useZh ? $"小键盘 {rawValue[6]} ({rawValue})" : $"Num {rawValue[6]} ({rawValue})";
+
+        return rawValue switch
+        {
+            "LeftAlt" => useZh ? "左 Alt (LeftAlt)" : "Left Alt (LeftAlt)",
+            "RightAlt" => useZh ? "右 Alt (RightAlt)" : "Right Alt (RightAlt)",
+            "LeftControl" => useZh ? "左 Ctrl (LeftControl)" : "Left Ctrl (LeftControl)",
+            "RightControl" => useZh ? "右 Ctrl (RightControl)" : "Right Ctrl (RightControl)",
+            "LeftShift" => useZh ? "左 Shift (LeftShift)" : "Left Shift (LeftShift)",
+            "RightShift" => useZh ? "右 Shift (RightShift)" : "Right Shift (RightShift)",
+            "Space" => useZh ? "空格 (Space)" : "Space",
+            "Escape" => "Esc (Escape)",
+            "Return" => useZh ? "回车 (Return)" : "Enter (Return)",
+            "BackQuote" => "~ / ` (BackQuote)",
+            "None" => useZh ? "无 (None)" : "None",
+            "Mouse0" => useZh ? "鼠标左键 (Mouse0)" : "Left Mouse (Mouse0)",
+            "Mouse1" => useZh ? "鼠标右键 (Mouse1)" : "Right Mouse (Mouse1)",
+            "Mouse2" => useZh ? "鼠标中键 (Mouse2)" : "Middle Mouse (Mouse2)",
+            _ => rawValue
+        };
     }
 
     private UIElement BuildCfgEntryRow(string sectionName, CfgEntry entry, bool useZh)
     {
         var border = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x14, 0x18, 0x22)),
-            BorderBrush = (Brush)FindResource("BorderBrushDark"),
-            BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.FromRgb(0x14, 0x19, 0x24)),
+            BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(12, 10, 12, 10),
-            Margin = new Thickness(0, 0, 0, 8)
+            Padding = new Thickness(12, 10, 10, 10),
+            Margin = new Thickness(0, 0, 0, 6)
         };
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
 
         var left = new StackPanel { Margin = new Thickness(0, 0, 14, 0) };
-        left.Children.Add(new TextBlock
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
+        var dirtyDot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 6,
+            Height = 6,
+            Fill = (Brush)FindResource("AccentBlueBrush"),
+            Margin = new Thickness(0, 0, 7, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed
+        };
+        titleRow.Children.Add(dirtyDot);
+        titleRow.Children.Add(new TextBlock
         {
             Text = CfgTranslationService.GetKeyDisplay(sectionName, entry.Key, useZh),
             FontSize = 13.5,
@@ -3467,6 +4146,7 @@ public partial class MainWindow : Window
             Foreground = (Brush)FindResource("TextPrimaryBrush"),
             TextWrapping = TextWrapping.Wrap
         });
+        left.Children.Add(titleRow);
 
         var descText = CfgTranslationService.GetDescriptionDisplay(sectionName, entry.Key, entry.Description, _translationService, useZh);
         if (!string.IsNullOrWhiteSpace(descText))
@@ -3498,14 +4178,51 @@ public partial class MainWindow : Window
                 ? (entry.DefaultValue.Equals("true", StringComparison.OrdinalIgnoreCase)
                     ? LocalizationService.T("已开启", "On")
                     : LocalizationService.T("已关闭", "Off"))
-                : entry.DefaultValue;
+                : FormatFriendlyCfgChoice(entry, entry.DefaultValue, useZh);
             meta.Add($"{LocalizationService.T("默认", "Default")}: {friendlyDef}");
         }
         if (entry.HasRange) meta.Add($"{LocalizationService.T("范围", "Range")}: {entry.RangeMin} ~ {entry.RangeMax}");
         if (meta.Count > 0)
-            left.Children.Add(new TextBlock { Text = string.Join("  |  ", meta), FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(0x6C, 0x7A, 0x91)), Margin = new Thickness(0, 3, 0, 0) });
+            left.Children.Add(new TextBlock { Text = string.Join("  ·  ", meta), FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(0x6C, 0x7A, 0x91)), Margin = new Thickness(0, 3, 0, 0) });
         Grid.SetColumn(left, 0);
         grid.Children.Add(left);
+
+        var resetBtn = new Button
+        {
+            Style = (Style)FindResource("IconGhostButton"),
+            Width = 26,
+            Height = 26,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = !string.IsNullOrEmpty(entry.DefaultValue)
+                ? LocalizationService.T($"恢复默认：{FormatFriendlyCfgChoice(entry, entry.DefaultValue, useZh)}", $"Reset to default: {FormatFriendlyCfgChoice(entry, entry.DefaultValue, useZh)}")
+                : string.Empty,
+            Content = new System.Windows.Shapes.Path
+            {
+                Data = (Geometry)FindResource("IconResetGeo"),
+                Width = 14,
+                Height = 14,
+                Stretch = Stretch.Uniform,
+                Fill = new SolidColorBrush(Color.FromRgb(0x9A, 0xA6, 0xBA))
+            }
+        };
+
+        void UpdateRowIndicators()
+        {
+            bool isModifiedFromFile = _cfgOriginalValues.TryGetValue(entry, out var orig) &&
+                                      !string.Equals(entry.Value, orig, StringComparison.Ordinal);
+            dirtyDot.Visibility = isModifiedFromFile ? Visibility.Visible : Visibility.Collapsed;
+
+            bool differsFromDefault = !string.IsNullOrEmpty(entry.DefaultValue) &&
+                                      !string.Equals(entry.Value, entry.DefaultValue, StringComparison.OrdinalIgnoreCase);
+            resetBtn.Visibility = differsFromDefault ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void NotifyValueChanged()
+        {
+            UpdateRowIndicators();
+            if (!_suppressCfgEvents) RecomputeActiveCfgDirty();
+        }
 
         FrameworkElement editor;
         Action<string>? applyValue;
@@ -3527,8 +4244,8 @@ public partial class MainWindow : Window
                 Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            toggle.Checked += (_, _) => { entry.Value = "true"; stateText.Text = onLabel; stateText.Foreground = SwitchOnTextBrush; if (!_suppressCfgEvents) MarkCfgDirty(true); };
-            toggle.Unchecked += (_, _) => { entry.Value = "false"; stateText.Text = offLabel; stateText.Foreground = SwitchOffTextBrush; if (!_suppressCfgEvents) MarkCfgDirty(true); };
+            toggle.Checked += (_, _) => { entry.Value = "true"; stateText.Text = onLabel; stateText.Foreground = SwitchOnTextBrush; NotifyValueChanged(); };
+            toggle.Unchecked += (_, _) => { entry.Value = "false"; stateText.Text = offLabel; stateText.Foreground = SwitchOffTextBrush; NotifyValueChanged(); };
             panel.Children.Add(toggle);
             panel.Children.Add(stateText);
             applyValue = v =>
@@ -3542,9 +4259,27 @@ public partial class MainWindow : Window
         }
         else if (entry.HasAcceptableValues && !isMultiFlag)
         {
-            var combo = new ComboBox { ItemsSource = entry.AcceptableValues, SelectedItem = entry.AcceptableValues.FirstOrDefault(v => v.Equals(entry.Value, StringComparison.OrdinalIgnoreCase)), VerticalAlignment = VerticalAlignment.Center };
-            combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string val) { entry.Value = val; if (!_suppressCfgEvents) MarkCfgDirty(true); } };
-            applyValue = v => combo.SelectedItem = entry.AcceptableValues.FirstOrDefault(x => x.Equals(v, StringComparison.OrdinalIgnoreCase));
+            var options = entry.AcceptableValues
+                .Select(v => new CfgOptionItem(v, FormatFriendlyCfgChoice(entry, v, useZh)))
+                .ToList();
+            var matchedOpt = options.FirstOrDefault(o => o.RawValue.Equals(entry.Value, StringComparison.OrdinalIgnoreCase));
+            var combo = new ComboBox
+            {
+                ItemsSource = options,
+                DisplayMemberPath = nameof(CfgOptionItem.DisplayLabel),
+                SelectedValuePath = nameof(CfgOptionItem.RawValue),
+                SelectedValue = matchedOpt?.RawValue,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedValue is string val)
+                {
+                    entry.Value = val;
+                    NotifyValueChanged();
+                }
+            };
+            applyValue = v => combo.SelectedValue = options.FirstOrDefault(o => o.RawValue.Equals(v, StringComparison.OrdinalIgnoreCase))?.RawValue;
             editor = combo;
         }
         else
@@ -3554,19 +4289,27 @@ public partial class MainWindow : Window
             {
                 tb.ToolTip = LocalizationService.T("可选值（逗号分隔多选）：", "Allowed values (comma-separated): ") + string.Join(", ", entry.AcceptableValues);
             }
-            tb.TextChanged += (_, _) => { entry.Value = tb.Text; if (!_suppressCfgEvents) MarkCfgDirty(true); };
+            tb.TextChanged += (_, _) => { entry.Value = tb.Text; NotifyValueChanged(); };
             applyValue = v => tb.Text = v;
             editor = tb;
         }
 
-        Grid.SetColumn(editor, 1);
-        grid.Children.Add(editor);
-
-        var resetBtn = new Button { Content = LocalizationService.T("恢复默认", "Reset"), Style = (Style)FindResource("SecondaryButton"), FontSize = 11.5, Padding = new Thickness(9, 5, 9, 5), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsEnabled = !string.IsNullOrEmpty(entry.DefaultValue) };
-        resetBtn.Click += (_, _) => { if (string.IsNullOrEmpty(entry.DefaultValue)) return; entry.Value = entry.DefaultValue; applyValue?.Invoke(entry.DefaultValue); };
-        Grid.SetColumn(resetBtn, 2);
+        Grid.SetColumn(resetBtn, 1);
         grid.Children.Add(resetBtn);
 
+        Grid.SetColumn(editor, 2);
+        grid.Children.Add(editor);
+
+        resetBtn.Click += (_, _) =>
+        {
+            if (string.IsNullOrEmpty(entry.DefaultValue)) return;
+            entry.Value = entry.DefaultValue;
+            applyValue?.Invoke(entry.DefaultValue);
+            UpdateRowIndicators();
+            if (!_suppressCfgEvents) RecomputeActiveCfgDirty();
+        };
+
+        UpdateRowIndicators();
         border.Child = grid;
         return border;
     }
@@ -3578,7 +4321,11 @@ public partial class MainWindow : Window
         {
             CfgParser.Save(_activeCfg);
             _activeCfg.LastModified = DateTime.Now;
+            _cfgOriginalValues = _activeCfg.Sections
+                .SelectMany(s => s.Entries)
+                .ToDictionary(en => en, en => en.Value);
             MarkCfgDirty(false);
+            RenderActiveCfg();
             ShowToast(LocalizationService.T($"已保存：{_activeCfg.FileName}", $"Saved: {_activeCfg.FileName}"));
             SetStatus(LocalizationService.T($"已保存：{_activeCfg.FileName}", $"Saved: {_activeCfg.FileName}"));
         }
@@ -3587,8 +4334,9 @@ public partial class MainWindow : Window
 
     private void ResetAllCfg_Click(object sender, RoutedEventArgs e)
     {
+        CfgMorePopup.IsOpen = false;
         if (_activeCfg == null) return;
-        if (MessageBox.Show(
+        if (ThemedMessageDialog.Show(
                 LocalizationService.T($"确定将「{_activeCfg.FileName}」内所有有默认值的配置项恢复为默认吗？（需点击“保存更改”生效）",
                     $"Reset all entries in '{_activeCfg.FileName}' to default values? (Click Save to apply.)"),
                 LocalizationService.T("全部恢复默认", "Reset All"),
@@ -3610,17 +4358,18 @@ public partial class MainWindow : Window
                 }
             }
         }
-        if (changed > 0) MarkCfgDirty(true);
+        if (changed > 0) RecomputeActiveCfgDirty();
         RenderActiveCfg();
         SetStatus(LocalizationService.T($"已将 {changed} 项恢复为默认值（请点“保存更改”）", $"Reset {changed} entries to default (click Save)"));
     }
 
     private void DeleteCfg_Click(object sender, RoutedEventArgs e)
     {
+        CfgMorePopup.IsOpen = false;
         if (_activeCfg == null || !File.Exists(_activeCfg.FilePath)) return;
         var fileName = _activeCfg.FileName;
         var fullPath = _activeCfg.FilePath;
-        if (MessageBox.Show(
+        if (ThemedMessageDialog.Show(
                 LocalizationService.T($"确定将配置文件「{fileName}」移入 Windows 回收站吗？\n下次启动游戏时对应 Mod 会自动重新生成默认配置。",
                     $"Move '{fileName}' to the Windows Recycle Bin?\nThe mod will regenerate a fresh config on next launch."),
                 LocalizationService.T("删除配置（移入回收站）", "Delete Config (Recycle Bin)"),
@@ -3646,6 +4395,7 @@ public partial class MainWindow : Window
 
     private void OpenCfgInNotepad_Click(object sender, RoutedEventArgs e)
     {
+        CfgMorePopup.IsOpen = false;
         if (_activeCfg != null && File.Exists(_activeCfg.FilePath))
             Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_activeCfg.FilePath}\"") { UseShellExecute = true });
     }
@@ -3671,6 +4421,32 @@ public partial class MainWindow : Window
 
     private void LogKeywordBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyLogFilter();
 
+    private void LogWrapCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (LogListBox == null) return;
+        bool wrap = LogWrapCheck?.IsChecked == true;
+        ScrollViewer.SetHorizontalScrollBarVisibility(LogListBox, wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        ApplyLogFilter();
+    }
+
+    private void LogScrollBottom_Click(object sender, RoutedEventArgs e)
+    {
+        if (LogListBox != null && LogListBox.Items.Count > 0)
+        {
+            LogListBox.ScrollIntoView(LogListBox.Items[^1]);
+        }
+    }
+
+    private void LogErrorPill_Click(object sender, RoutedEventArgs e)
+    {
+        LogLevelCombo.SelectedIndex = LogLevelCombo.SelectedIndex == 2 ? 0 : 2;
+    }
+
+    private void LogWarnPill_Click(object sender, RoutedEventArgs e)
+    {
+        LogLevelCombo.SelectedIndex = LogLevelCombo.SelectedIndex == 1 ? 0 : 1;
+    }
+
     private void RefreshLogs()
     {
         string? logPath = LogSourceCombo.SelectedIndex == 1
@@ -3679,16 +4455,17 @@ public partial class MainWindow : Window
 
         if (string.IsNullOrEmpty(logPath) || !File.Exists(logPath))
         {
-            LogPathText.Text = "当前日志：未找到日志文件";
+            LogSourceCombo.ToolTip = LocalizationService.T("未找到日志文件", "Log file not found");
             _allLogLines = new List<LogLine>();
             LogListBox.ItemsSource = null;
-            LogCountText.Text = "0 行";
+            LogCountText.Text = LocalizationService.T("0 行", "0 lines");
+            UpdateLogStatusPills(0, 0);
             return;
         }
 
         try
         {
-            LogPathText.Text = $"当前日志：{logPath}";
+            LogSourceCombo.ToolTip = logPath;
             _allLogLines = LogService.ReadLog(logPath);
             ApplyLogFilter();
             SetStatus($"已加载日志：{_allLogLines.Count} 行");
@@ -3696,10 +4473,63 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("读取日志失败", ex); }
     }
 
+    private void UpdateLogStatusPills(int errCount, int warnCount)
+    {
+        if (LogErrorPillBtn == null || LogWarnPillBtn == null) return;
+        int levelIdx = LogLevelCombo?.SelectedIndex ?? 0;
+
+        LogErrorPillBtn.Content = $"Error ({errCount})";
+        bool errActive = levelIdx == 2;
+        if (errActive)
+        {
+            LogErrorPillBtn.Background = new SolidColorBrush(Color.FromRgb(0x4A, 0x1F, 0x24));
+            LogErrorPillBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x53, 0x53));
+            LogErrorPillBtn.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xC2, 0xC2));
+        }
+        else if (errCount > 0)
+        {
+            LogErrorPillBtn.Background = new SolidColorBrush(Color.FromRgb(0x2D, 0x19, 0x1C));
+            LogErrorPillBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x7A, 0x35, 0x3B));
+            LogErrorPillBtn.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x99, 0x99));
+        }
+        else
+        {
+            LogErrorPillBtn.Background = (Brush)FindResource("BgHoverBrush");
+            LogErrorPillBtn.BorderBrush = (Brush)FindResource("BorderBrushDark");
+            LogErrorPillBtn.Foreground = (Brush)FindResource("TextMutedBrush");
+        }
+
+        LogWarnPillBtn.Content = $"Warn ({warnCount})";
+        bool warnActive = levelIdx == 1;
+        if (warnActive)
+        {
+            LogWarnPillBtn.Background = new SolidColorBrush(Color.FromRgb(0x45, 0x34, 0x14));
+            LogWarnPillBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0xA9, 0x3B));
+            LogWarnPillBtn.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xE2, 0x9A));
+        }
+        else if (warnCount > 0)
+        {
+            LogWarnPillBtn.Background = new SolidColorBrush(Color.FromRgb(0x2B, 0x23, 0x14));
+            LogWarnPillBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x75, 0x59, 0x26));
+            LogWarnPillBtn.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0xC8, 0x70));
+        }
+        else
+        {
+            LogWarnPillBtn.Background = (Brush)FindResource("BgHoverBrush");
+            LogWarnPillBtn.BorderBrush = (Brush)FindResource("BorderBrushDark");
+            LogWarnPillBtn.Foreground = (Brush)FindResource("TextMutedBrush");
+        }
+    }
+
     private void ApplyLogFilter()
     {
         var levelIndex = LogLevelCombo.SelectedIndex;
         var keyword = LogKeywordBox.Text.Trim();
+        bool wrap = LogWrapCheck?.IsChecked == true;
+        int errCount = _allLogLines.Count(l => l.Level is LogLevel.Error or LogLevel.Fatal);
+        int warnCount = _allLogLines.Count(l => l.Level == LogLevel.Warning);
+        UpdateLogStatusPills(errCount, warnCount);
+
         var filtered = _allLogLines
             .Where(l => levelIndex switch { 1 => l.Level is LogLevel.Warning or LogLevel.Error or LogLevel.Fatal, 2 => l.Level is LogLevel.Error or LogLevel.Fatal, _ => true })
             .Where(l => string.IsNullOrEmpty(keyword) || l.Text.Contains(keyword, StringComparison.OrdinalIgnoreCase))
@@ -3707,12 +4537,13 @@ public partial class MainWindow : Window
             {
                 LineNumber = l.LineNumber,
                 Text = l.Text,
+                WrapMode = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
                 ColorBrush = l.Level switch { LogLevel.Fatal => LogFatalBrush, LogLevel.Error => LogErrorBrush, LogLevel.Warning => LogWarnBrush, LogLevel.Message => LogMessageBrush, LogLevel.Debug => LogDebugBrush, _ => LogInfoBrush }
             })
             .ToList();
 
         LogListBox.ItemsSource = filtered;
-        LogCountText.Text = $"{filtered.Count} / {_allLogLines.Count} 行";
+        LogCountText.Text = LocalizationService.T($"显示 {filtered.Count} / {_allLogLines.Count} 行", $"Showing {filtered.Count} / {_allLogLines.Count} lines");
     }
 
     private void OpenLogFolder_Click(object sender, RoutedEventArgs e)
@@ -3731,7 +4562,7 @@ public partial class MainWindow : Window
     private void AutoDetectGameDir_Click(object sender, RoutedEventArgs e)
     {
         var detected = GameLocator.DetectGameDirectory();
-        if (string.IsNullOrEmpty(detected)) { MessageBox.Show("未能自动检测到 Lost Castle 2 目录，请手动浏览选择。", "自动检测", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        if (string.IsNullOrEmpty(detected)) { ThemedMessageDialog.Show("未能自动检测到 Lost Castle 2 目录，请手动浏览选择。", "自动检测", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         _settings.GameDirectory = detected;
         _settingsService.Save(_settings);
         GameDirTextBox.Text = detected;
@@ -3745,7 +4576,7 @@ public partial class MainWindow : Window
         var dlg = new OpenFolderDialog { Title = "选择 Lost Castle 2 游戏安装目录（包含 LostCastle2.exe）" };
         if (Directory.Exists(_settings.GameDirectory)) dlg.InitialDirectory = _settings.GameDirectory;
         if (dlg.ShowDialog() != true) return;
-        if (!GameLocator.ValidateGameDirectory(dlg.FolderName)) { MessageBox.Show("所选目录中未找到 LostCastle2.exe。", "目录无效", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        if (!GameLocator.ValidateGameDirectory(dlg.FolderName)) { ThemedMessageDialog.Show("所选目录中未找到 LostCastle2.exe。", "目录无效", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         _settings.GameDirectory = dlg.FolderName;
         _settingsService.Save(_settings);
         GameDirTextBox.Text = dlg.FolderName;
@@ -3803,27 +4634,61 @@ public partial class MainWindow : Window
         SetStatus(_settings.UseBuiltInBrowser ? "已开启内置登录/下载窗口" : "已切换为外部浏览器 + 自动监听");
     }
 
+    private void PositionWindowCenteredOverMain(Window win)
+    {
+        win.WindowStartupLocation = WindowStartupLocation.Manual;
+        win.Topmost = false;
+        win.ShowInTaskbar = true;
+
+        var workArea = SystemParameters.WorkArea;
+        double ownerLeft = WindowState == WindowState.Maximized ? workArea.Left : Left;
+        double ownerTop = WindowState == WindowState.Maximized ? workArea.Top : Top;
+        double ownerWidth = WindowState == WindowState.Maximized ? workArea.Width : ActualWidth;
+        double ownerHeight = WindowState == WindowState.Maximized ? workArea.Height : ActualHeight;
+
+        double targetLeft = ownerLeft + (ownerWidth - win.Width) / 2.0;
+        double targetTop = ownerTop + (ownerHeight - win.Height) / 2.0;
+
+        win.Left = Math.Max(workArea.Left, Math.Min(targetLeft, workArea.Right - win.Width));
+        win.Top = Math.Max(workArea.Top, Math.Min(targetTop, workArea.Bottom - win.Height));
+    }
+
     private void OpenBuiltInLogin_Click(object sender, RoutedEventArgs e)
     {
+        if (_visibleWebDialog != null)
+        {
+            try { _visibleWebDialog.Close(); } catch { }
+            _visibleWebDialog = null;
+        }
+
         var dlg = new NexusWebDialog(
             "https://users.nexusmods.com/auth/sign_in",
             "登录 Nexus Mods 账号",
             "请在此登录一次 Nexus Mods 账号（Cookie 自动保存在软件内，登录完成后直接关闭此窗口即可）。",
             _paths.WebView2DataDir,
-            autoCloseOnDownloadComplete: false)
-        { Owner = this };
+            autoCloseOnDownloadComplete: false);
+        PositionWindowCenteredOverMain(dlg);
 
-        dlg.ShowDialog();
-        if (dlg.OpenExternalRequested)
+        dlg.ExternalFallbackRequested += () =>
         {
+            if (_visibleWebDialog == dlg) _visibleWebDialog = null;
             OpenUrl("https://users.nexusmods.com/auth/sign_in");
-        }
-        SetStatus("内置登录窗口已关闭");
+        };
+
+        dlg.Closed += (_, _) =>
+        {
+            if (_visibleWebDialog == dlg) _visibleWebDialog = null;
+            SetStatus("内置登录窗口已关闭");
+        };
+
+        _visibleWebDialog = dlg;
+        dlg.Show();
+        dlg.Activate();
     }
 
     private void ClearWebViewCache_Click(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show("确定要清除内置浏览器的登录状态与缓存吗？（可用于切换其他 Nexus 账号）", "清除登录缓存", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (ThemedMessageDialog.Show("确定要清除内置浏览器的登录状态与缓存吗？（可用于切换其他 Nexus 账号）", "清除登录缓存", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
         try
@@ -3917,7 +4782,7 @@ public partial class MainWindow : Window
             _settingsService.Save(_settings);
         }
         RefreshAccountAndNxmBadges();
-        MessageBox.Show(msg, valid ? "验证成功" : "验证失败", MessageBoxButton.OK, valid ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        ThemedMessageDialog.Show(msg, valid ? "验证成功" : "验证失败", MessageBoxButton.OK, valid ? MessageBoxImage.Information : MessageBoxImage.Warning);
         SetStatus(msg);
     }
 
@@ -4023,7 +4888,7 @@ public partial class MainWindow : Window
     {
         if (GameLocator.IsGameRunning())
         {
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 LocalizationService.T(
                     "检测到《失落城堡 2》正在运行，请先关闭游戏再还原存档！",
                     "Lost Castle 2 is running. Please close the game before restoring saves."),
@@ -4043,7 +4908,7 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() != true) return;
 
         var zipName = Path.GetFileName(dlg.FileName);
-        if (MessageBox.Show(
+        if (ThemedMessageDialog.Show(
                 LocalizationService.T(
                     $"确定从以下备份还原存档吗？\n\n{zipName}\n\n• 还原前会自动先为当前存档生成一份 pre_restore 安全备份，可随时反悔。\n• 若启用了 Steam 云存档，下次启动时如提示云冲突，请选择「使用本地文件」。",
                     $"Restore saves from:\n\n{zipName}\n\n• A safety backup (pre_restore) of your current saves will be created automatically first.\n• If Steam Cloud shows a conflict on next launch, choose Local Files."),
@@ -4068,7 +4933,7 @@ public partial class MainWindow : Window
                     $"\n\nSafety backup: {Path.GetFileName(result.SafetyBackupPath)}")
                 : string.Empty;
 
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 LocalizationService.T(
                     $"已成功还原 {result.RestoredFileCount} 个存档文件！{safetyNote}\n\n提示：下次启动游戏时若 Steam 提示云存档冲突，请选择「本地存档」。",
                     $"Restored {result.RestoredFileCount} save file(s)!{safetyNote}\n\nTip: If Steam Cloud prompts a conflict on next launch, select Local Files."),
@@ -4114,6 +4979,16 @@ public partial class MainWindow : Window
         SettingsScrollViewer?.ScrollToTop();
     }
 
+    private void HelpTab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (HelpGroupGeneral == null) return;
+        HelpGroupGeneral.Visibility = HelpTabGeneral.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        HelpGroupLaunch.Visibility = HelpTabLaunch.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        HelpGroupNotLoading.Visibility = HelpTabNotLoading.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        HelpGroupUpdates.Visibility = HelpTabUpdates.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        HelpScrollViewer?.ScrollToTop();
+    }
+
     private void OpenGitHubRepo_Click(object sender, RoutedEventArgs e) =>
         OpenUrl("https://github.com/wilfredsanders23-ops/LC2ModManager");
 
@@ -4135,6 +5010,7 @@ public partial class MainWindow : Window
         ModCacheStatsText.Text = LocalizationService.T(
             $"当前缓存：{count} 个文件，共 {ModCacheService.FormatBytes(bytes)}  ·  重装/切换方案时秒装，免重复去 N 网等待",
             $"Cached: {count} files ({ModCacheService.FormatBytes(bytes)})  ·  Reinstall instantly without re-downloading");
+        if (CleanModCacheBtn != null) CleanModCacheBtn.IsEnabled = count > 0;
     }
 
     private void EnableModCacheToggle_Click(object sender, RoutedEventArgs e)
@@ -4161,7 +5037,7 @@ public partial class MainWindow : Window
             ShowToast(LocalizationService.T("本地缓存已经是空的", "Mod cache is already empty"));
             return;
         }
-        if (MessageBox.Show(
+        if (ThemedMessageDialog.Show(
                 LocalizationService.T($"确定将本地缓存中的 {count} 个文件（{ModCacheService.FormatBytes(bytes)}）移入 Windows 回收站吗？",
                     $"Move {count} cached files ({ModCacheService.FormatBytes(bytes)}) to the Windows Recycle Bin?"),
                 LocalizationService.T("清理缓存", "Clear Mod Cache"),
@@ -4238,7 +5114,10 @@ public partial class MainWindow : Window
     {
         _detailOnlineMod = card.Info;
         _detailInstalledMod = null;
+        _selectedOnlineCardId = card.CardId;
+        _selectedInstalledKeyId = null;
         _detailData = null;
+        UpdateCardSelectionStates();
         EnsureDetailDrawerVisible();
         PopulateDetailDrawerHeader();
         _ = LoadDetailDrawerRemoteAsync(
@@ -4255,13 +5134,27 @@ public partial class MainWindow : Window
             : (!string.IsNullOrWhiteSpace(card.GitHubRepo)
                 ? _gitHubCatalog.FirstOrDefault(g => string.Equals(g.GitHubRepo, card.GitHubRepo, StringComparison.OrdinalIgnoreCase))
                 : null);
+        _selectedInstalledKeyId = card.KeyId;
+        _selectedOnlineCardId = null;
         _detailData = null;
+        UpdateCardSelectionStates();
         EnsureDetailDrawerVisible();
         PopulateDetailDrawerHeader();
         _ = LoadDetailDrawerRemoteAsync(
             card.NexusModId,
             string.IsNullOrWhiteSpace(card.GitHubRepo) ? null : card.GitHubRepo,
             card.DetailSummary);
+    }
+
+    private void UpdateCardSelectionStates()
+    {
+        foreach (var c in _installedCards)
+            c.IsSelected = !string.IsNullOrEmpty(_selectedInstalledKeyId) &&
+                           string.Equals(c.KeyId, _selectedInstalledKeyId, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var c in _renderedOnlineCards)
+            c.IsSelected = !string.IsNullOrEmpty(_selectedOnlineCardId) &&
+                           string.Equals(c.CardId, _selectedOnlineCardId, StringComparison.OrdinalIgnoreCase);
     }
 
     private void EnsureDetailDrawerVisible()
@@ -4282,6 +5175,9 @@ public partial class MainWindow : Window
     private void CloseDetailDrawer()
     {
         _detailCts?.Cancel();
+        _selectedInstalledKeyId = null;
+        _selectedOnlineCardId = null;
+        UpdateCardSelectionStates();
         if (ModDetailDrawer == null) return;
         ModDetailDrawer.Visibility = Visibility.Collapsed;
         ModDetailSplitter.Visibility = Visibility.Collapsed;
@@ -4312,6 +5208,7 @@ public partial class MainWindow : Window
             if (_detailInstalledMod.HasUpdate && !string.IsNullOrWhiteSpace(_detailInstalledMod.LatestVersion))
             {
                 DetailPrimaryBtn.Content = LocalizationService.T($"更新到 v{_detailInstalledMod.LatestVersion}", $"Update to v{_detailInstalledMod.LatestVersion}");
+                DetailPrimaryBtn.Style = (Style)FindResource("PrimaryButton");
                 DetailPrimaryBtn.IsEnabled = true;
             }
             else
@@ -4319,6 +5216,7 @@ public partial class MainWindow : Window
                 DetailPrimaryBtn.Content = _detailInstalledMod.Enabled
                     ? LocalizationService.T("禁用 Mod", "Disable")
                     : LocalizationService.T("启用 Mod", "Enable");
+                DetailPrimaryBtn.Style = (Style)FindResource(_detailInstalledMod.Enabled ? "SecondaryButton" : "PrimaryButton");
                 DetailPrimaryBtn.IsEnabled = true;
             }
             DetailWebBtn.Visibility = (_detailInstalledMod.NexusModId.HasValue || !string.IsNullOrWhiteSpace(_detailInstalledMod.GitHubRepo))
@@ -4341,8 +5239,9 @@ public partial class MainWindow : Window
             thumb = TryGetCachedThumb(cardId);
 
             var onlineCard = _renderedOnlineCards.FirstOrDefault(c => string.Equals(c.CardId, cardId, StringComparison.OrdinalIgnoreCase));
-            DetailPrimaryBtn.Content = onlineCard?.ActionText ?? (_detailOnlineMod.IsGitHub ? LocalizationService.T("直链安装", "Install") : LocalizationService.T("安装", "Install"));
+            DetailPrimaryBtn.Content = onlineCard?.ActionText ?? LocalizationService.T("安装", "Install");
             DetailPrimaryBtn.IsEnabled = onlineCard?.ActionEnabled ?? true;
+            DetailPrimaryBtn.Style = (Style)FindResource(onlineCard?.IsInstalledUpToDate == true ? "InstalledStatusButton" : "PrimaryButton");
             DetailWebBtn.Visibility = Visibility.Visible;
             DetailCopyLinkBtn.Visibility = (_detailOnlineMod.IsGitHub || _detailOnlineMod.ModId > 0)
                 ? Visibility.Visible
@@ -4353,11 +5252,30 @@ public partial class MainWindow : Window
         DetailInitialLetter.Text = string.IsNullOrWhiteSpace(name) ? "M" : name.Trim()[0].ToString().ToUpperInvariant();
         DetailThumbImage.Source = thumb;
 
-        var metaParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(author)) metaParts.Add(author);
-        if (!string.IsNullOrWhiteSpace(version)) metaParts.Add(version);
-        if (updated != default) metaParts.Add(updated.ToString("yyyy-MM-dd"));
-        DetailMetaText.Text = string.Join("  ·  ", metaParts);
+        DetailMetaPanel.Children.Clear();
+        if (!string.IsNullOrWhiteSpace(author))
+        {
+            DetailMetaPanel.Children.Add(new TextBlock
+            {
+                Text = author,
+                FontSize = 11.5,
+                Foreground = (Brush)FindResource("TextMutedBrush"),
+                Margin = new Thickness(0, 0, 10, 1)
+            });
+        }
+        var vdParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(version)) vdParts.Add(version);
+        if (updated != default) vdParts.Add(updated.ToString("yyyy-MM-dd"));
+        if (vdParts.Count > 0)
+        {
+            DetailMetaPanel.Children.Add(new TextBlock
+            {
+                Text = string.Join(" · ", vdParts),
+                FontSize = 11.5,
+                Foreground = (Brush)FindResource("TextMutedBrush"),
+                Margin = new Thickness(0, 0, 0, 1)
+            });
+        }
 
         DetailTagsPanel.Children.Clear();
         if (metaForTags != null)
@@ -4389,9 +5307,13 @@ public partial class MainWindow : Window
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(summary))
+        var cleanSummary = (_settings.TranslateDescriptions || LocalizationService.IsEnglish)
+            ? ModTranslationService.ExtractSingleLanguageSummary(summary, preferChinese: !LocalizationService.IsEnglish)
+            : summary;
+
+        if (!string.IsNullOrWhiteSpace(cleanSummary))
         {
-            DetailSummaryText.Text = summary;
+            DetailSummaryText.Text = cleanSummary;
             DetailSummaryCard.Visibility = Visibility.Visible;
         }
         else
@@ -4399,7 +5321,7 @@ public partial class MainWindow : Window
             DetailSummaryCard.Visibility = Visibility.Collapsed;
         }
 
-        DetailFullTextBox.Text = summary;
+        DetailReadmeRichBox.Document = BuildMarkdownFlowDocument(cleanSummary);
         RenderDetailTabContent();
     }
 
@@ -4447,12 +5369,15 @@ public partial class MainWindow : Window
 
         if (DetailTabReadme.IsChecked == true)
         {
-            var full = _detailData?.FullDescription;
-            DetailFullTextBox.Text = !string.IsNullOrWhiteSpace(full)
-                ? full
+            var rawMd = !string.IsNullOrWhiteSpace(_detailData?.RawMarkdown)
+                ? _detailData!.RawMarkdown
+                : _detailData?.FullDescription;
+            var content = !string.IsNullOrWhiteSpace(rawMd)
+                ? rawMd
                 : (DetailSummaryCard.Visibility == Visibility.Visible
                     ? LocalizationService.T("（暂无更多远程介绍）", "(No additional remote description)")
                     : LocalizationService.T("（暂无简介）", "(No description)"));
+            DetailReadmeRichBox.Document = BuildMarkdownFlowDocument(content);
         }
         else if (DetailTabChangelog.IsChecked == true)
         {
@@ -4587,7 +5512,7 @@ public partial class MainWindow : Window
                 var goBtn = new Button
                 {
                     Content = LocalizationService.T("去安装", "Install"),
-                    Style = (Style)FindResource("PrimaryButton"),
+                    Style = (Style)FindResource(dep.IsOptionalOrExternal ? "SecondaryButton" : "PrimaryButton"),
                     FontSize = 11.2,
                     Padding = new Thickness(10, 4, 10, 4),
                     VerticalAlignment = VerticalAlignment.Center
@@ -4697,12 +5622,474 @@ public partial class MainWindow : Window
         }
     }
 
+    // ==================== HOVER DESCRIPTION TOOLTIP ENRICHMENT ====================
+
+    private string BuildHoverDescription(string? baseSummary, ModDetailData? cachedDetail)
+    {
+        var summary = (baseSummary ?? string.Empty).Trim();
+        if (cachedDetail == null || !cachedDetail.LoadedFromRemote || string.IsNullOrWhiteSpace(cachedDetail.FullDescription))
+        {
+            return string.IsNullOrWhiteSpace(summary)
+                ? LocalizationService.T("（暂无简介）", "(No description)")
+                : summary;
+        }
+
+        var cleanFull = NormalizeHoverText(cachedDetail.FullDescription, 520);
+        if (string.IsNullOrWhiteSpace(cleanFull))
+        {
+            return summary;
+        }
+
+        if (_settings.TranslateDescriptions &&
+            ModTranslationService.IsMostlyChinese(summary) &&
+            !ModTranslationService.IsMostlyChinese(cleanFull))
+        {
+            var preview = NormalizeHoverText(cachedDetail.FullDescription, 260);
+            if (!string.IsNullOrWhiteSpace(summary) && !cleanFull.Contains(summary, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{summary}\n\n{preview}";
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(summary) && cleanFull.Length < summary.Length)
+        {
+            return summary;
+        }
+
+        return cleanFull;
+    }
+
+    private static string NormalizeHoverText(string raw, int maxChars)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var lines = raw.Replace("\r\n", "\n").Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => !string.IsNullOrWhiteSpace(l) &&
+                        !l.StartsWith("![", StringComparison.Ordinal) &&
+                        !l.StartsWith("---", StringComparison.Ordinal) &&
+                        !l.StartsWith("```", StringComparison.Ordinal))
+            .Select(l => l.TrimStart('#', '>', '-', '*', ' '))
+            .Where(l => !string.IsNullOrWhiteSpace(l));
+
+        var joined = string.Join("\n", lines).Trim();
+        if (joined.Length <= maxChars) return joined;
+        return joined[..maxChars].TrimEnd() + "…";
+    }
+
+    private void InstalledCard_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.DataContext is not InstalledCardItem card) return;
+        string cacheKey = !string.IsNullOrWhiteSpace(card.GitHubRepo)
+            ? $"gh:{card.GitHubRepo}"
+            : (card.NexusModId.HasValue ? $"nx:{card.NexusModId.Value}" : string.Empty);
+        if (string.IsNullOrEmpty(cacheKey)) return;
+
+        var cached = ModDetailService.TryGetCached(cacheKey);
+        if (cached != null)
+        {
+            card.HoverDescription = BuildHoverDescription(card.DetailSummary, cached);
+            return;
+        }
+
+        if (!_hoverDetailFetching.Add(cacheKey)) return;
+        _ = FetchHoverDetailForInstalledAsync(card, cacheKey);
+    }
+
+    private async Task FetchHoverDetailForInstalledAsync(InstalledCardItem card, string cacheKey)
+    {
+        try
+        {
+            var data = await ModDetailService.FetchDetailAsync(
+                card.NexusModId,
+                string.IsNullOrWhiteSpace(card.GitHubRepo) ? null : card.GitHubRepo,
+                card.DetailSummary,
+                _ipcCts.Token);
+            if (!data.LoadedFromRemote) return;
+            await Dispatcher.InvokeAsync(() =>
+            {
+                card.HoverDescription = BuildHoverDescription(card.DetailSummary, data);
+            });
+        }
+        catch { }
+        finally
+        {
+            _hoverDetailFetching.Remove(cacheKey);
+        }
+    }
+
+    private void OnlineCard_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.DataContext is not OnlineCardItem card) return;
+        string cacheKey = card.CardId;
+        if (string.IsNullOrEmpty(cacheKey)) return;
+
+        var cached = ModDetailService.TryGetCached(cacheKey);
+        if (cached != null)
+        {
+            card.HoverDescription = BuildHoverDescription(card.DisplaySummary, cached);
+            return;
+        }
+
+        if (!_hoverDetailFetching.Add(cacheKey)) return;
+        _ = FetchHoverDetailForOnlineAsync(card, cacheKey);
+    }
+
+    private async Task FetchHoverDetailForOnlineAsync(OnlineCardItem card, string cacheKey)
+    {
+        try
+        {
+            var data = await ModDetailService.FetchDetailAsync(
+                card.Info.IsGitHub ? null : card.Info.ModId,
+                card.Info.IsGitHub ? card.Info.GitHubRepo : null,
+                card.DisplaySummary,
+                _ipcCts.Token);
+            if (!data.LoadedFromRemote) return;
+            await Dispatcher.InvokeAsync(() =>
+            {
+                card.HoverDescription = BuildHoverDescription(card.DisplaySummary, data);
+            });
+        }
+        catch { }
+        finally
+        {
+            _hoverDetailFetching.Remove(cacheKey);
+        }
+    }
+
+    private void DetailReadmeRichBox_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not UIElement el) return;
+        e.Handled = true;
+        var wheelEvent = new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+        {
+            RoutedEvent = UIElement.MouseWheelEvent,
+            Source = el
+        };
+        if (VisualTreeHelper.GetParent(el) is UIElement parent)
+            parent.RaiseEvent(wheelEvent);
+    }
+
+    private static readonly HashSet<string> CommonSectionTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "模组介绍", "功能介绍", "功能特点", "安装说明", "安装方法", "使用方法", "使用说明",
+        "配置说明", "注意事项", "兼容性", "常见问题", "更新说明", "更新日志", "开源协议",
+        "Features", "Installation", "Usage", "Configuration", "Notes", "Compatibility",
+        "Changelog", "Requirements", "FAQ", "License"
+    };
+
+    private static readonly Regex StandaloneBoldHeadingRegex = new(
+        @"^\*\*([^*\r\n]{2,60})\*\*$",
+        RegexOptions.Compiled);
+
+    private static readonly Regex AutoPathChipRegex = new(
+        @"(BepInEx\\[^\s，。、；：）\)]+|BepInEx/[^\s，。、；：）\)]+|\b[\w.-]+\.(?:exe|dll|cfg|json|zip|rar|7z)\b)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex ProtectedInlineSpanRegex = new(
+        @"(`[^`]+`|\[[^\]]+\]\(https?://[^)\s]+\))",
+        RegexOptions.Compiled);
+
+    private static string AutoWrapInlineCodePaths(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        var sb = new System.Text.StringBuilder(text.Length + 16);
+        int last = 0;
+        foreach (Match m in ProtectedInlineSpanRegex.Matches(text))
+        {
+            if (m.Index > last)
+            {
+                sb.Append(AutoPathChipRegex.Replace(text[last..m.Index], "`$1`"));
+            }
+            sb.Append(m.Value);
+            last = m.Index + m.Length;
+        }
+        if (last < text.Length)
+        {
+            sb.Append(AutoPathChipRegex.Replace(text[last..], "`$1`"));
+        }
+        return sb.ToString();
+    }
+
+    private static bool LooksLikePlainHeading(string trimmed, bool isFirstNonEmpty, string? nextNonEmpty)
+    {
+        if (string.IsNullOrWhiteSpace(trimmed)) return false;
+        if (Regex.IsMatch(trimmed, @"[。.!?！？；;：:]$")) return false;
+        if (CommonSectionTitles.Contains(trimmed)) return true;
+        if (isFirstNonEmpty && trimmed.Length <= 42 && !string.IsNullOrWhiteSpace(nextNonEmpty)) return true;
+        return false;
+    }
+
+    private FlowDocument BuildMarkdownFlowDocument(string? markdown)
+    {
+        var doc = new FlowDocument
+        {
+            PagePadding = new Thickness(0),
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
+            FontSize = 12.2,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xC8, 0xD3, 0xE5)),
+            LineHeight = 19.5
+        };
+
+        if (string.IsNullOrWhiteSpace(markdown)) return doc;
+
+        var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        bool inCodeBlock = false;
+        bool seenNonEmpty = false;
+        var codeBuf = new List<string>();
+        List? activeList = null;
+
+        string? PeekNextNonEmpty(int fromIndex)
+        {
+            for (int j = fromIndex + 1; j < lines.Length; j++)
+            {
+                var t = lines[j].Trim();
+                if (!string.IsNullOrWhiteSpace(t)) return t;
+            }
+            return null;
+        }
+
+        void FlushList() => activeList = null;
+        void FlushCode()
+        {
+            if (codeBuf.Count == 0) return;
+            var p = new Paragraph
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x13, 0x1C)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xD4, 0xFF)),
+                FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
+                FontSize = 11.4,
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 4, 0, 8),
+                LineHeight = 17
+            };
+            p.Inlines.Add(new Run(string.Join("\n", codeBuf)));
+            doc.Blocks.Add(p);
+            codeBuf.Clear();
+        }
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var rawLine = lines[i];
+            var trimmed = rawLine.Trim();
+            if (trimmed.StartsWith("```", StringComparison.Ordinal))
+            {
+                FlushList();
+                if (inCodeBlock) FlushCode();
+                inCodeBlock = !inCodeBlock;
+                continue;
+            }
+            if (inCodeBlock)
+            {
+                codeBuf.Add(rawLine);
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                if (activeList != null)
+                {
+                    var nextLine = PeekNextNonEmpty(i);
+                    if (nextLine != null &&
+                        ((activeList.MarkerStyle == TextMarkerStyle.Decimal && Regex.IsMatch(nextLine, @"^\d+\.\s+")) ||
+                         (activeList.MarkerStyle == TextMarkerStyle.Disc && Regex.IsMatch(nextLine, @"^(?:[-*•])\s+"))))
+                    {
+                        continue;
+                    }
+                }
+                FlushList();
+                continue;
+            }
+
+            bool isFirstNonEmpty = !seenNonEmpty;
+            seenNonEmpty = true;
+
+            var boldHeadingMatch = StandaloneBoldHeadingRegex.Match(trimmed);
+            bool isExplicitHeading = Regex.IsMatch(trimmed, @"^#{1,6}\s+") || trimmed.StartsWith("▌ ", StringComparison.Ordinal);
+            bool isPlainHeading = !isExplicitHeading && !boldHeadingMatch.Success &&
+                                  !Regex.IsMatch(trimmed, @"^(?:[-*•]|\d+\.)\s+") &&
+                                  LooksLikePlainHeading(trimmed, isFirstNonEmpty, PeekNextNonEmpty(i));
+
+            if (isExplicitHeading || boldHeadingMatch.Success || isPlainHeading)
+            {
+                FlushList();
+                int level = 2;
+                string titleText = trimmed;
+                if (trimmed.StartsWith("▌ ", StringComparison.Ordinal))
+                {
+                    titleText = trimmed[2..].Trim();
+                }
+                else if (isExplicitHeading)
+                {
+                    var hm = Regex.Match(trimmed, @"^(#{1,6})\s+(.*)$");
+                    level = hm.Groups[1].Value.Length;
+                    titleText = hm.Groups[2].Value.Trim();
+                }
+                else if (boldHeadingMatch.Success)
+                {
+                    level = 3;
+                    titleText = boldHeadingMatch.Groups[1].Value.Trim();
+                }
+                else
+                {
+                    level = isFirstNonEmpty && !CommonSectionTitles.Contains(trimmed) ? 2 : 3;
+                }
+
+                var hp = new Paragraph
+                {
+                    FontSize = level <= 1 ? 14.5 : (level == 2 ? 13.5 : 12.8),
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = level <= 2
+                        ? new SolidColorBrush(Color.FromRgb(0xE8, 0xF0, 0xFE))
+                        : new SolidColorBrush(Color.FromRgb(0xAE, 0xC9, 0xF5)),
+                    Margin = new Thickness(0, doc.Blocks.Count == 0 ? 0 : 10, 0, 4),
+                    LineHeight = 20
+                };
+                AppendInlineMarkdown(hp.Inlines, AutoWrapInlineCodePaths(titleText));
+                doc.Blocks.Add(hp);
+                continue;
+            }
+
+            var bulletMatch = Regex.Match(trimmed, @"^(?:[-*•])\s+(.*)$");
+            if (bulletMatch.Success)
+            {
+                if (activeList == null || activeList.MarkerStyle != TextMarkerStyle.Disc)
+                {
+                    activeList = new List
+                    {
+                        MarkerStyle = TextMarkerStyle.Disc,
+                        Margin = new Thickness(16, 2, 0, 6),
+                        Padding = new Thickness(0)
+                    };
+                    doc.Blocks.Add(activeList);
+                }
+                var lp = new Paragraph { Margin = new Thickness(0, 1, 0, 2), LineHeight = 19 };
+                AppendInlineMarkdown(lp.Inlines, AutoWrapInlineCodePaths(bulletMatch.Groups[1].Value));
+                activeList.ListItems.Add(new ListItem(lp));
+                continue;
+            }
+
+            var numMatch = Regex.Match(trimmed, @"^(\d+)\.\s+(.*)$");
+            if (numMatch.Success)
+            {
+                if (activeList == null || activeList.MarkerStyle != TextMarkerStyle.Decimal)
+                {
+                    int startIdx = int.TryParse(numMatch.Groups[1].Value, out var parsedNum) && parsedNum > 0
+                        ? parsedNum
+                        : 1;
+                    activeList = new List
+                    {
+                        MarkerStyle = TextMarkerStyle.Decimal,
+                        StartIndex = startIdx,
+                        Margin = new Thickness(18, 2, 0, 6),
+                        Padding = new Thickness(0)
+                    };
+                    doc.Blocks.Add(activeList);
+                }
+                var lp = new Paragraph { Margin = new Thickness(0, 1, 0, 2), LineHeight = 19 };
+                AppendInlineMarkdown(lp.Inlines, AutoWrapInlineCodePaths(numMatch.Groups[2].Value));
+                activeList.ListItems.Add(new ListItem(lp));
+                continue;
+            }
+
+            FlushList();
+            var para = new Paragraph { Margin = new Thickness(0, 0, 0, 6), LineHeight = 19.5 };
+            AppendInlineMarkdown(para.Inlines, AutoWrapInlineCodePaths(trimmed));
+            doc.Blocks.Add(para);
+        }
+
+        if (inCodeBlock) FlushCode();
+        return doc;
+    }
+
+    private static readonly Regex InlineMdRegex = new(
+        @"(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?://[^)\s]+\))",
+        RegexOptions.Compiled);
+
+    private void AppendInlineMarkdown(InlineCollection inlines, string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        int lastIdx = 0;
+        foreach (Match m in InlineMdRegex.Matches(text))
+        {
+            if (m.Index > lastIdx)
+                inlines.Add(new Run(text[lastIdx..m.Index]));
+
+            var tok = m.Value;
+            if (tok.StartsWith('`') && tok.EndsWith('`') && tok.Length >= 2)
+            {
+                var codeText = tok[1..^1].Trim().Replace(' ', '\u00A0');
+                var codeRun = new Run($"\u00A0{codeText}\u00A0")
+                {
+                    FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
+                    FontSize = 11.4,
+                    Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x2A, 0x3F)),
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x9D, 0xC0, 0xFF))
+                };
+                inlines.Add(codeRun);
+            }
+            else if (tok.StartsWith("**", StringComparison.Ordinal) && tok.EndsWith("**", StringComparison.Ordinal) && tok.Length >= 4)
+            {
+                inlines.Add(new Run(tok[2..^2])
+                {
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xE6, 0xEC, 0xF5))
+                });
+            }
+            else
+            {
+                var lm = Regex.Match(tok, @"^\[([^\]]+)\]\((https?://[^)\s]+)\)$");
+                if (lm.Success)
+                {
+                    var url = lm.Groups[2].Value;
+                    var hl = new Hyperlink(new Run(lm.Groups[1].Value))
+                    {
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x6E, 0xA8, 0xFE)),
+                        TextDecorations = null,
+                        Cursor = Cursors.Hand
+                    };
+                    hl.Click += (_, _) =>
+                    {
+                        try { OpenUrl(url); } catch { }
+                    };
+                    inlines.Add(hl);
+                }
+                else
+                {
+                    inlines.Add(new Run(tok));
+                }
+            }
+
+            lastIdx = m.Index + m.Length;
+        }
+        if (lastIdx < text.Length)
+            inlines.Add(new Run(text[lastIdx..]));
+    }
+
+    private void SetFormattedHelpText(TextBlock tb, string text)
+    {
+        if (tb == null) return;
+        tb.Inlines.Clear();
+        var lines = (text ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (i > 0) tb.Inlines.Add(new LineBreak());
+            AppendInlineMarkdown(tb.Inlines, lines[i]);
+        }
+    }
+
+    private void SetFormattedContent(ContentControl control, string text)
+    {
+        if (control == null) return;
+        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        SetFormattedHelpText(tb, text);
+        control.Content = tb;
+    }
+
     // ==================== HELPERS ====================
 
     private static void OpenFolder(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
-        if (!Directory.Exists(path)) { MessageBox.Show($"目录不存在：{path}", "提示", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        if (!Directory.Exists(path)) { ThemedMessageDialog.Show($"目录不存在：{path}", "提示", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
     }
 
@@ -4712,6 +6099,6 @@ public partial class MainWindow : Window
     private void ShowError(string title, Exception ex)
     {
         SetStatus($"{title}：{ex.Message}");
-        MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+        ThemedMessageDialog.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
     }
 }

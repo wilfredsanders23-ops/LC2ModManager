@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/wilfredsanders23-ops/LC2ModManager/main/schemas/lc2mod.schema.json",
+  "title": "LC2ModManager Optional Enhanced Manifest (lc2mod.json)",
+  "description": "Optional declarative metadata manifest for Lost Castle 2 mods. Mod authors can also use industry-standard Thunderstore/r2modman manifest.json + icon.png without creating lc2mod.json.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference URL."
+    },
+    "schema": {
+      "type": "integer",
+      "const": 1,
+      "default": 1,
+      "description": "Manifest schema version (currently 1)."
+    },
+    "id": {
+      "type": "string",
+      "description": "Unique identifier, recommended to match the BepInEx plugin GUID or Author.ModName."
+    },
+    "name": {
+      "type": "string",
+      "description": "Display name (English or default)."
+    },
+    "name_zh": {
+      "type": "string",
+      "description": "Chinese display name shown when the UI language is Simplified Chinese."
+    },
+    "author": {
+      "type": "string",
+      "description": "Author name."
+    },
+    "version": {
+      "type": "string",
+      "description": "Mod version string (e.g. 1.0.0)."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Short description (English or default)."
+    },
+    "summary_zh": {
+      "type": "string",
+      "description": "Short Chinese description."
+    },
+    "websiteUrl": {
+      "type": "string",
+      "description": "Optional homepage or repository URL."
+    },
+    "category": {
+      "type": "string",
+      "description": "Single or delimited category token(s)."
+    },
+    "categories": {
+      "type": "array",
+      "description": "Category tags used by the Online Store filter bar.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "hud",
+          "ui",
+          "gameplay",
+          "balance",
+          "cheat",
+          "coop",
+          "coop-safe",
+          "multiplayer",
+          "tool",
+          "lib",
+          "library",
+          "framework",
+          "visual",
+          "skin",
+          "font",
+          "audio",
+          "texture"
+        ]
+      }
+    },
+    "coopSafe": {
+      "type": "boolean",
+      "description": "true if client-side only and safe for multiplayer co-op; false if solo or matching-mods-only is recommended."
+    },
+    "cover": {
+      "type": "string",
+      "description": "Relative image path in the repository/archive (e.g. assets/preview.png) or direct HTTPS URL. GitHub identicon avatars are ignored."
+    },
+    "configFile": {
+      "type": "string",
+      "description": "Associated BepInEx config filename (e.g. author.mod.cfg) for friendly titles in the Config editor."
+    },
+    "dependencies": {
+      "type": "array",
+      "description": "Required dependencies. Supports BepInEx>=ver, github:owner/repo, nexus:id, Thunderstore Author-Package-Version, or plugin GUID.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "description": "Mutually exclusive mods. Uses the same token syntax as dependencies.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "configSections": {
+      "type": "object",
+      "description": "Map of BepInEx config section names to localized display labels.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "configLabels": {
+      "type": "object",
+      "description": "Map of 'Section.Key' entries to bilingual labels and descriptions (takes priority over automatic translation).",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "zh": { "type": "string" },
+          "en": { "type": "string" },
+          "desc_zh": { "type": "string" },
+          "desc_en": { "type": "string" }
+        }
+      }
+    }
+  }
+}

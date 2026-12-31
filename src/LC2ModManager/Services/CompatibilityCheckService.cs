@@ -637,6 +637,29 @@ public static class CompatibilityCheckService
                 bool hit = false;
                 if (kind == "nexus" && int.TryParse(val, out var nxId) && rec.NexusModId == nxId) hit = true;
                 else if (kind == "github" && string.Equals(rec.GitHubRepo, val, StringComparison.OrdinalIgnoreCase)) hit = true;
+                else if (kind == "thunderstore")
+                {
+                    var normPkg = ModManifestService.NormalizePackageMatchKey(ExtractThunderstorePackageName(val));
+                    if (!string.IsNullOrEmpty(normPkg))
+                    {
+                        var normRecName = ModManifestService.NormalizePackageMatchKey(rec.Name);
+                        var normManifestName = ModManifestService.NormalizePackageMatchKey(rec.Manifest?.Name);
+                        var normManifestId = ModManifestService.NormalizePackageMatchKey(rec.Manifest?.Id);
+                        var ghRepoPart = !string.IsNullOrWhiteSpace(rec.GitHubRepo)
+                            ? ModManifestService.NormalizePackageMatchKey(rec.GitHubRepo.Split('/').LastOrDefault())
+                            : string.Empty;
+
+                        if (ContainsNormalizedMatch(normRecName, normPkg) ||
+                            ContainsNormalizedMatch(normManifestName, normPkg) ||
+                            ContainsNormalizedMatch(normManifestId, normPkg) ||
+                            ContainsNormalizedMatch(ghRepoPart, normPkg) ||
+                            rec.PluginKeys.Any(k => ContainsNormalizedMatch(
+                                ModManifestService.NormalizePackageMatchKey(Path.GetFileNameWithoutExtension(k)), normPkg)))
+                        {
+                            hit = true;
+                        }
+                    }
+                }
                 else if (kind == "guid")
                 {
                     if (rec.Manifest != null && string.Equals(rec.Manifest.Id, val, StringComparison.OrdinalIgnoreCase)) hit = true;
@@ -649,6 +672,24 @@ public static class CompatibilityCheckService
                     matchedName = !string.IsNullOrWhiteSpace(rec.Name) ? rec.Name : val;
                     matchedDisableTarget = "rec:" + rec.Id;
                     return true;
+                }
+            }
+
+            if (kind == "thunderstore")
+            {
+                var normPkg = ModManifestService.NormalizePackageMatchKey(ExtractThunderstorePackageName(val));
+                if (!string.IsNullOrEmpty(normPkg))
+                {
+                    var pool = enabledOnly ? enabledPlugins : disabledPlugins;
+                    var hitPlugin = pool.FirstOrDefault(p =>
+                        ContainsNormalizedMatch(ModManifestService.NormalizePackageMatchKey(p.DisplayName), normPkg) ||
+                        ContainsNormalizedMatch(ModManifestService.NormalizePackageMatchKey(Path.GetFileNameWithoutExtension(p.RelativeKey)), normPkg));
+                    if (hitPlugin != null)
+                    {
+                        matchedName = hitPlugin.DisplayName;
+                        matchedDisableTarget = hitPlugin.RelativeKey;
+                        return true;
+                    }
                 }
             }
 
@@ -667,6 +708,19 @@ public static class CompatibilityCheckService
             }
 
             return false;
+        }
+
+        static string ExtractThunderstorePackageName(string authorDashPkg)
+        {
+            var idx = authorDashPkg.IndexOf('-');
+            return idx >= 0 && idx + 1 < authorDashPkg.Length ? authorDashPkg[(idx + 1)..] : authorDashPkg;
+        }
+
+        static bool ContainsNormalizedMatch(string candidate, string normPkg)
+        {
+            if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(normPkg)) return false;
+            if (candidate.Contains(normPkg, StringComparison.Ordinal)) return true;
+            return candidate.Length >= 4 && normPkg.Contains(candidate, StringComparison.Ordinal);
         }
 
         foreach (var (ownerName, manifest, _) in enabledSources)
@@ -689,7 +743,7 @@ public static class CompatibilityCheckService
                             Severity = CompatibilitySeverity.Warning,
                             Category = "清单冲突",
                             Title = $"「{ownerName}」与「{targetName}」存在作者声明的冲突",
-                            Detail = $"「{ownerName}」在 lc2mod.json 中声明与 {raw} 互斥，同时启用可能导致功能异常或崩溃。",
+                            Detail = $"「{ownerName}」在清单文件 (lc2mod.json / manifest.json) 中声明与 {raw} 互斥，同时启用可能导致功能异常或崩溃。",
                             Suggestion = $"建议禁用「{targetName}」或「{ownerName}」中的其中一个。",
                             AffectedMods = new List<string> { ownerName, targetName },
                             QuickActionKind = string.IsNullOrEmpty(targetDisable) ? CompatibilityQuickActionKind.None : CompatibilityQuickActionKind.DisableMod,
@@ -717,7 +771,7 @@ public static class CompatibilityCheckService
                             Severity = CompatibilitySeverity.Warning,
                             Category = "依赖关系",
                             Title = $"「{ownerName}」的依赖「{disName}」当前已禁用",
-                            Detail = $"「{ownerName}」在 lc2mod.json 中声明需要 {raw}，检测到已安装但未启用。",
+                            Detail = $"「{ownerName}」在清单文件 (lc2mod.json / manifest.json) 中声明需要 {raw}，检测到已安装但未启用。",
                             Suggestion = $"请重新启用「{disName}」。",
                             AffectedMods = new List<string> { ownerName, disName },
                             QuickActionKind = string.IsNullOrEmpty(disTarget) ? CompatibilityQuickActionKind.None : CompatibilityQuickActionKind.EnableMod,
@@ -732,7 +786,7 @@ public static class CompatibilityCheckService
                             Severity = CompatibilitySeverity.Warning,
                             Category = "依赖关系",
                             Title = $"「{ownerName}」缺少声明的前置依赖：{val}",
-                            Detail = $"「{ownerName}」在 lc2mod.json 中声明需要 {raw}，当前未在游戏目录中检测到。",
+                            Detail = $"「{ownerName}」在清单文件 (lc2mod.json / manifest.json) 中声明需要 {raw}，当前未在游戏目录中检测到。",
                             Suggestion = "请在在线商店查看详情抽屉的「前置依赖」页并安装该依赖。",
                             AffectedMods = new List<string> { ownerName }
                         });
@@ -1144,8 +1198,10 @@ public static class CompatibilityCheckService
                 Category = "联机提醒",
                 Title = $"包含 {flagged.Count} 个可能影响玩法/数值的模组",
                 Detail = "以下已启用模组会修改局内玩法、商店或数值机制：",
-                Suggestion = "与好友联机时请确保双方启用相同模组；匹配路人建议点击左侧「纯净原版启动」。",
-                AffectedMods = flagged
+                Suggestion = "与好友联机时请确保双方启用相同模组；匹配路人可直接点击「以纯净原版启动」。",
+                AffectedMods = flagged,
+                QuickActionKind = CompatibilityQuickActionKind.LaunchVanilla,
+                QuickActionLabel = "以纯净原版启动"
             });
         }
     }

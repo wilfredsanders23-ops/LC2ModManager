@@ -30,9 +30,11 @@ try
     RunTest("RegistryService remote registry JSON parsing & cache fallback", () => TestRemoteRegistryParsingAndFallback(rootTemp));
     RunTest("Lc2ProtocolService & PresetShareService GitHub share round-trip", () => TestLc2ProtocolAndPresetGitHubShare(rootTemp));
     RunTest("SaveBackupService create, safe restore, pre-restore backup & Zip Slip block", () => TestSaveBackupAndSafeRestore(rootTemp));
+    RunTest("Standard Thunderstore manifest.json, icon.png fallback & JSON Schemas", () => TestStandardManifestIconAndSchemas(rootTemp));
+    RunTest("SettingsService read-only mode prevents writing state.json", () => TestReadOnlySettingsService(rootTemp));
 
     Console.WriteLine();
-    Console.WriteLine($"ALL TESTS PASSED ({passed}/21)");
+    Console.WriteLine($"ALL TESTS PASSED ({passed}/23)");
     return 0;
 }
 catch (Exception ex)
@@ -295,6 +297,11 @@ static void TestModTranslationService(string tempRoot)
     var svcReloaded = new ModTranslationService(cacheFile);
     Assert(svcReloaded.GetDisplaySummary(999, "New future English mod", true) == "未来的新英语模组", "Cached translation should persist across instances");
 
+    var bilingual = "在游戏内调整 DPS、LootLens 等模组设置。支持中英文和手柄。 Configure DPS, LootLens and other mods in game. Supports English, Chinese and controllers.";
+    Assert(ModTranslationService.ExtractSingleLanguageSummary(bilingual, preferChinese: true) == "在游戏内调整 DPS、LootLens 等模组设置。支持中英文和手柄。", "Bilingual summary should extract Chinese");
+    Assert(ModTranslationService.ExtractSingleLanguageSummary(bilingual, preferChinese: false).StartsWith("Configure DPS"), "Bilingual summary should extract English");
+    Assert(ModTranslationService.ExtractSingleLanguageSummary("纯中文单语简介，不含英文长段落。", preferChinese: true) == "纯中文单语简介，不含英文长段落。", "Single-language summary must pass through unchanged");
+
     var defaultSettings = new AppSettings();
     Assert(defaultSettings.UseBuiltInBrowser, "UseBuiltInBrowser should default to true");
     var testPaths = new AppPaths(tempRoot);
@@ -397,6 +404,13 @@ static void TestGitHubModService(string tempRoot)
         """;
     var (aName, aUrl) = GitHubModService.SelectBestAssetFromExpandedHtml(eaHtml);
     Assert(aName == "HexBody-v0.4.830.zip" && aUrl.StartsWith("https://github.com/"), "Expanded assets picker should prefer main zip");
+
+    // GitHub star count parsers & ToOnlineModInfo propagation
+    Assert(GitHubModService.ParseRepoStarsFromJson("""{"stargazers_count": 42}""") == 42, "GitHub stars JSON parse failed");
+    Assert(GitHubModService.ParseRepoStarsFromHtml("""{"stargazerCount":123,"forksCount":4}""") == 123, "GitHub stars HTML embedded JSON parse failed");
+    Assert(GitHubModService.ParseRepoStarsFromHtml("""<span id="repo-stars-counter-star" title="1,234">1.2k</span>""") == 1234, "GitHub stars HTML counter title parse failed");
+    var starInfo = GitHubModService.ToOnlineModInfo("King1309773/LC2ArmorHud", atomRel, stars: 42);
+    Assert(starInfo.Endorsements == 42 && starInfo.HasGitHubStars, "GitHub stars should propagate to OnlineModInfo");
 
     // Pre-release array fallback
     var arrJson = $"[{singleJson}]";
@@ -606,10 +620,30 @@ static void TestModCatalogService(string tempRoot)
     Assert(ModCatalogService.IsGameplayMod(hex), "Hextech should be gameplay");
     Assert(ModCatalogService.ComputeTrendingScore(hex) > ModCatalogService.ComputeTrendingScore(ancient), "Recent mod must outrank ancient mod in trending");
 
+    var modSettings = new OnlineModInfo { ModId = 32, Name = "LC2 ModSettings", Summary = "In-game mod settings" };
+    var lootLens = new OnlineModInfo { ModId = 31, Name = "LootLens", Summary = "Compare treasure gains" };
+    var dpsMeter = new OnlineModInfo { ModId = 33, Name = "LC2-DPS Meter", Summary = "Real-time damage meter" };
+    var catalog = new[] { hex, modSettings, lootLens, dpsMeter };
+    Assert(!ModCatalogService.IsGameplayMod(lootLens), "LootLens (#31) must not be classified as gameplay");
+    Assert(!ModCatalogService.IsGameplayMod(modSettings), "LC2 ModSettings (#32) must not be classified as gameplay");
+    Assert(!ModCatalogService.IsGameplayMod(dpsMeter), "LC2-DPS Meter (#33) must not be classified as gameplay");
+
     var gameDir = CreateMockGameDir(tempRoot, "MockGame_Deps");
-    var deps = ModCatalogService.GetKnownDependencies(31, null, null, gameDir, new AppSettings { GameDirectory = gameDir }, new[] { hex });
-    Assert(deps.Any(d => d.Name.Contains("BepInEx 6") && !d.IsInstalled), "Missing BepInEx should appear in deps");
-    Assert(deps.Any(d => d.Name.Contains("海克斯") && d.ActionTargetType == "Nexus" && d.ActionTarget == "28"), "Addon #31 should depend on #28");
+    var deps33 = ModCatalogService.GetKnownDependencies(33, null, null, gameDir, new AppSettings { GameDirectory = gameDir }, catalog);
+    Assert(deps33.Any(d => d.Name.Contains("BepInEx 6") && !d.IsInstalled), "Missing BepInEx should appear in deps");
+    Assert(!deps33.Any(d => d.Name.Contains("海克斯")), "LC2-DPS Meter (#33) must not depend on Hextech (#28)");
+    Assert(deps33.Any(d => d.Name.Contains("LC2 ModSettings") && d.IsOptionalOrExternal && d.ActionTargetType == "Nexus" && d.ActionTarget == "32"), "LC2-DPS Meter (#33) should list LC2 ModSettings as optional");
+
+    var deps31 = ModCatalogService.GetKnownDependencies(31, null, null, gameDir, new AppSettings { GameDirectory = gameDir }, catalog);
+    Assert(!deps31.Any(d => d.Name.Contains("海克斯")), "LootLens (#31) must not depend on Hextech (#28)");
+    Assert(deps31.Any(d => d.Name.Contains("LC2 ModSettings") && d.IsOptionalOrExternal && d.ActionTargetType == "Nexus" && d.ActionTarget == "32"), "LootLens (#31) should list LC2 ModSettings as optional");
+
+    var deps32 = ModCatalogService.GetKnownDependencies(32, null, null, gameDir, new AppSettings { GameDirectory = gameDir }, catalog);
+    Assert(deps32.Count == 1 && deps32[0].Name.Contains("BepInEx 6"), "LC2 ModSettings (#32) should only list BepInEx 6");
+
+    var hexAddonPath = Path.Combine(PluginManagerService.GetPluginsDir(gameDir), "海克斯锻体附属-刻印强化.dll");
+    var depsHexAddon = ModCatalogService.GetKnownDependencies(null, null, hexAddonPath, gameDir, new AppSettings { GameDirectory = gameDir }, catalog);
+    Assert(depsHexAddon.Any(d => d.Name.Contains("海克斯") && d.ActionTargetType == "Nexus" && d.ActionTarget == "28"), "Real Hextech add-on DLL should depend on #28");
 }
 
 static void TestModDetailService()
@@ -634,6 +668,10 @@ static void TestModDetailService()
         """;
     var logs = ModDetailService.ParseGitHubAtomChangelogs(atomXml);
     Assert(logs.Count == 1 && logs[0].Version == "v0.8.0" && logs[0].Notes.Contains("Added HUD"), "GitHub Atom changelog parse failed");
+
+    var bb = "[size=4]安装说明[/size]\n[b]注意事项[/b]\n普通说明文本";
+    var lightMd = ModDetailService.ConvertNexusMarkupToLightMarkdown(bb);
+    Assert(lightMd.Contains("## 安装说明") && lightMd.Contains("### 注意事项") && lightMd.Contains("普通说明文本"), $"BBCode heading conversion failed: {lightMd}");
 }
 
 static void TestModCacheService(string tempRoot)
@@ -1016,4 +1054,153 @@ static void AddZipText(ZipArchive zip, string entryName, string content)
     var entry = zip.CreateEntry(entryName);
     using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
     writer.Write(content);
+}
+
+static void TestStandardManifestIconAndSchemas(string tempRoot)
+{
+    // 1. Parse standard Thunderstore / r2modman manifest.json (infers GitHub author from website_url)
+    var tsJson = """
+        {
+          "name": "TsSampleHud",
+          "version_number": "1.4.2",
+          "website_url": "https://github.com/SampleAuthor/TsSampleHud",
+          "description": "Thunderstore compatible HUD overlay for Lost Castle 2.",
+          "dependencies": [
+            "BepInEx-BepInExPack_IL2CPP-6.0.794",
+            "baixiaoxiao831-LC2_ModSettings-0.1.11"
+          ]
+        }
+        """;
+    var ts = ModManifestService.TryParseStandardManifestJson(tsJson);
+    Assert(ts != null, "Thunderstore manifest.json should parse");
+    Assert(ts!.Name == "TsSampleHud" && ts.Version == "1.4.2", "Name/version mismatch");
+    Assert(ts.Author == "SampleAuthor", $"Expected inferred author SampleAuthor, got '{ts.Author}'");
+    Assert(ts.Summary.Contains("HUD overlay"), "Description mismatch");
+    Assert(ts.WebsiteUrl == "https://github.com/SampleAuthor/TsSampleHud", "WebsiteUrl mismatch");
+    Assert(ts.Dependencies.Count == 2, "Dependencies count mismatch");
+
+    // 2. Reject Chrome extension & PWA web manifests
+    var chromeExt = """{ "manifest_version": 3, "name": "MyExt", "version": "1.0.0", "description": "Ext" }""";
+    var pwaManifest = """{ "name": "MyPWA", "short_name": "PWA", "start_url": "/" }""";
+    Assert(ModManifestService.TryParseStandardManifestJson(chromeExt) == null, "Chrome extension manifest must be ignored");
+    Assert(ModManifestService.TryParseStandardManifestJson(pwaManifest) == null, "PWA manifest must be ignored");
+
+    // 3. Thunderstore reference token parsing
+    var (bk, bv, bmv) = ModManifestService.ParseReferenceToken("BepInEx-BepInExPack_IL2CPP-6.0.794");
+    Assert(bk == "bepinex" && bv == "BepInEx" && bmv == "6.0.794", $"BepInEx token mismatch: {bk}/{bv}/{bmv}");
+    var (tk, tv, tmv) = ModManifestService.ParseReferenceToken("baixiaoxiao831-LC2_ModSettings-0.1.11");
+    Assert(tk == "thunderstore" && tv == "baixiaoxiao831-LC2_ModSettings" && tmv == "0.1.11", $"TS dep token mismatch: {tk}/{tv}/{tmv}");
+
+    // 4. Priority: lc2mod.json overrides manifest.json; manifest.json + icon.png work when alone
+    var bothDir = Path.Combine(tempRoot, "BothManifests");
+    Directory.CreateDirectory(bothDir);
+    File.WriteAllText(Path.Combine(bothDir, "lc2mod.json"), """{ "schema": 1, "name": "FromLc2", "name_zh": "来自 lc2mod" }""");
+    File.WriteAllText(Path.Combine(bothDir, "manifest.json"), tsJson);
+    var preferred = ModManifestService.FindAndParseInDirectory(bothDir);
+    Assert(preferred != null && preferred.Name == "FromLc2", "lc2mod.json must take priority over manifest.json");
+
+    var stdOnlyDir = Path.Combine(tempRoot, "StdManifestOnly");
+    Directory.CreateDirectory(stdOnlyDir);
+    File.WriteAllText(Path.Combine(stdOnlyDir, "manifest.json"), tsJson);
+    var fakePng = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00 };
+    File.WriteAllBytes(Path.Combine(stdOnlyDir, "icon.png"), fakePng);
+    var fallback = ModManifestService.FindAndParseInDirectory(stdOnlyDir);
+    Assert(fallback != null && fallback.Name == "TsSampleHud", "manifest.json fallback failed");
+    var foundIcon = ModManifestService.FindIconInDirectory(stdOnlyDir, fallback);
+    Assert(!string.IsNullOrEmpty(foundIcon) && File.Exists(foundIcon), "icon.png discovery failed");
+
+    // 5. Import Thunderstore zip with icon.png -> caches icon locally & populates record metadata
+    var gameDir = CreateMockGameDir(tempRoot, "TsGame");
+    Directory.CreateDirectory(Path.Combine(gameDir, "BepInEx", "core"));
+    File.WriteAllText(Path.Combine(gameDir, "winhttp.dll"), "WINHTTP");
+    File.WriteAllText(Path.Combine(gameDir, "doorstop_config.ini"), "enabled=true");
+    File.WriteAllText(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.Unity.IL2CPP.dll"), "CORE");
+
+    var tsZip = Path.Combine(tempRoot, "TsSampleHud-1.4.2.zip");
+    using (var zip = ZipFile.Open(tsZip, ZipArchiveMode.Create))
+    {
+        AddZipText(zip, "manifest.json", tsJson);
+        var iconEntry = zip.CreateEntry("icon.png");
+        using (var s = iconEntry.Open()) s.Write(fakePng, 0, fakePng.Length);
+        AddZipText(zip, "BepInEx/plugins/TsHud/TsHud.dll", "FAKE_TS_DLL");
+    }
+
+    var thumbsDir = Path.Combine(tempRoot, "thumbs_cache");
+    var settings = new AppSettings { GameDirectory = gameDir };
+    var outcome = PluginManagerService.ImportPackageWithTracking(tsZip, gameDir, settings, nexusMeta: null, thumbsCacheDir: thumbsDir);
+    Assert(outcome.Record != null, "Import outcome record missing");
+    Assert(outcome.Record!.Name == "TsSampleHud", $"Expected TsSampleHud, got {outcome.Record.Name}");
+    Assert(outcome.Record.Version == "1.4.2", $"Expected 1.4.2, got {outcome.Record.Version}");
+    Assert(outcome.Record.Author == "SampleAuthor", $"Expected SampleAuthor, got {outcome.Record.Author}");
+    Assert(outcome.Record.Summary.Contains("HUD overlay"), "Record summary missing");
+    Assert(outcome.Record.Manifest?.Name == "TsSampleHud", "Record manifest missing");
+    Assert(!string.IsNullOrWhiteSpace(outcome.Record.PictureUrl) && File.Exists(outcome.Record.PictureUrl), "Local icon.png must be cached before tempDir cleanup");
+
+    // 6. CompatibilityCheckService ignores BepInEx pack token, warns on missing TS dep, clears when enabled
+    var reportMissing = CompatibilityCheckService.Analyze(gameDir, settings);
+    Assert(!reportMissing.Issues.Any(i => i.Title.Contains("BepInExPack")), "BepInEx-BepInExPack_IL2CPP must not be flagged as missing plugin");
+    Assert(reportMissing.Issues.Any(i => i.Category == "依赖关系" && i.Title.Contains("LC2_ModSettings")), "Missing Thunderstore dependency should trigger warning");
+
+    // 7. ModCatalogService.GetKnownDependencies enriches BepInEx version and reports missing TS dep
+    var depsMissing = ModCatalogService.GetKnownDependencies(null, null, Path.Combine(PluginManagerService.GetPluginsDir(gameDir), "TsHud", "TsHud.dll"), gameDir, settings, Array.Empty<OnlineModInfo>());
+    var bepRow = depsMissing.FirstOrDefault(d => d.Name.StartsWith("BepInEx 6", StringComparison.OrdinalIgnoreCase));
+    Assert(bepRow != null && bepRow.Detail.Contains("6.0.794"), $"BepInEx dep row should mention 6.0.794, got '{bepRow?.Detail}'");
+    var tsDepRow = depsMissing.FirstOrDefault(d => d.Name.Contains("LC2_ModSettings", StringComparison.OrdinalIgnoreCase));
+    Assert(tsDepRow != null && !tsDepRow.IsInstalled, "LC2_ModSettings should show as missing before install");
+
+    // Install LC2ModSettings.dll -> both CompatibilityCheckService and ModCatalogService see it as satisfied
+    File.WriteAllText(Path.Combine(PluginManagerService.GetPluginsDir(gameDir), "LC2ModSettings.dll"), "FAKE_MS");
+    var reportSatisfied = CompatibilityCheckService.Analyze(gameDir, settings);
+    Assert(!reportSatisfied.Issues.Any(i => i.Title.Contains("LC2_ModSettings")), "Enabled LC2ModSettings.dll must satisfy Thunderstore dependency");
+    var depsSatisfied = ModCatalogService.GetKnownDependencies(null, null, Path.Combine(PluginManagerService.GetPluginsDir(gameDir), "TsHud", "TsHud.dll"), gameDir, settings, Array.Empty<OnlineModInfo>());
+    Assert(depsSatisfied.First(d => d.Name.Contains("LC2_ModSettings", StringComparison.OrdinalIgnoreCase)).IsInstalled, "LC2_ModSettings dep row should be marked installed");
+
+    // 8. Validate JSON Schemas and registry/mods.json
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    string? repoRoot = null;
+    for (int i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
+    {
+        if (File.Exists(Path.Combine(dir.FullName, "schemas", "lc2mod.schema.json")))
+        {
+            repoRoot = dir.FullName;
+            break;
+        }
+    }
+    Assert(repoRoot != null, "Could not locate repository schemas folder");
+    foreach (var relPath in new[] { "schemas/lc2mod.schema.json", "schemas/registry.schema.json", "registry/mods.json" })
+    {
+        var abs = Path.Combine(repoRoot!, relPath.Replace('/', Path.DirectorySeparatorChar));
+        Assert(File.Exists(abs), $"Missing file: {relPath}");
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(abs));
+        Assert(doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object, $"Expected JSON object in {relPath}");
+    }
+    var regJson = File.ReadAllText(Path.Combine(repoRoot!, "registry", "mods.json"));
+    Assert(regJson.Contains("\"$schema\""), "registry/mods.json should declare $schema");
+    Assert(RegistryService.ParseRegistryJson(regJson).Count >= 6, "registry/mods.json should still parse >= 6 mods");
+}
+
+static void TestReadOnlySettingsService(string tempRoot)
+{
+    var stateRoot = Path.Combine(tempRoot, "ReadOnlyState");
+    var paths = new AppPaths(stateRoot);
+    var writable = new SettingsService(paths, readOnly: false);
+    var initial = new AppSettings { UiLanguage = "zh-CN", GameDirectory = @"C:\MockGame" };
+    writable.Save(initial);
+    Assert(File.Exists(paths.SettingsFile), "Writable SettingsService must create state.json");
+    var beforeContent = File.ReadAllText(paths.SettingsFile);
+
+    var ro = new SettingsService(paths, readOnly: true);
+    var modified = ro.Load();
+    modified.UiLanguage = "en-US";
+    modified.TranslateDescriptions = false;
+    ro.Save(modified);
+
+    var afterContent = File.ReadAllText(paths.SettingsFile);
+    Assert(afterContent == beforeContent, "Read-only SettingsService.Save must not modify state.json");
+
+    var emptyRoot = Path.Combine(tempRoot, "ReadOnlyEmptyState");
+    var emptyPaths = new AppPaths(emptyRoot);
+    var emptyRo = new SettingsService(emptyPaths, readOnly: true);
+    emptyRo.Save(new AppSettings { UiLanguage = "en-US" });
+    Assert(!File.Exists(emptyPaths.SettingsFile), "Read-only SettingsService.Save must not create state.json");
 }

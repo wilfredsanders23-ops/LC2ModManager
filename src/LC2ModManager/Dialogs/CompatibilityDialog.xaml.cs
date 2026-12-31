@@ -89,7 +89,7 @@ public partial class CompatibilityDialog : Window
         _quickActionCallback = quickActionCallback;
         _installedCardsProvider = installedCardsProvider;
 
-        Title = LocalizationService.T("Mod 兼容性检测报告", "Mod Compatibility Report");
+        Title = LocalizationService.T("兼容性检测", "Compatibility Check");
         HeaderTitleText.Text = LocalizationService.T("Mod 兼容性检测报告", "Mod Compatibility Report");
         CleanBannerText.Text = LocalizationService.T(
             "✅ 当前启用的 Mod 组合未发现冲突或严重兼容性问题！",
@@ -106,16 +106,34 @@ public partial class CompatibilityDialog : Window
 
     private void RenderReport(CompatibilityReport report)
     {
-        SubtitleText.Text = LocalizationService.T(
-            $"已扫描 {report.TotalEnabledPlugins} 个启用插件 · {report.InspectedAssemblies} 个托管程序集 · 检测时间 {report.CheckedAt:HH:mm:ss}",
-            $"Scanned {report.TotalEnabledPlugins} enabled plugins · {report.InspectedAssemblies} managed assemblies · Checked {report.CheckedAt:HH:mm:ss}");
-        ErrorPillText.Text = LocalizationService.T($"严重冲突 {report.ErrorCount}", $"Errors {report.ErrorCount}");
-        WarnPillText.Text = LocalizationService.T($"警告提醒 {report.WarningCount}", $"Warnings {report.WarningCount}");
-        InfoPillText.Text = LocalizationService.T($"联机/提示 {report.InfoCount}", $"Info {report.InfoCount}");
+        var installedCards = _installedCardsProvider?.Invoke() ?? Array.Empty<InstalledCardItem>();
+        int enabledMods = installedCards.Count(c => c.Enabled);
+        SubtitleText.Text = enabledMods > 0
+            ? LocalizationService.T(
+                $"已扫描 {enabledMods} 个启用模组（共 {report.TotalEnabledPlugins} 个插件 DLL） · 检测时间 {report.CheckedAt:HH:mm:ss}",
+                $"Scanned {enabledMods} enabled mods ({report.TotalEnabledPlugins} plugin DLLs) · Checked {report.CheckedAt:HH:mm:ss}")
+            : LocalizationService.T(
+                $"已扫描 {report.TotalEnabledPlugins} 个启用插件 DLL · 检测时间 {report.CheckedAt:HH:mm:ss}",
+                $"Scanned {report.TotalEnabledPlugins} enabled plugin DLLs · Checked {report.CheckedAt:HH:mm:ss}");
+
+        ApplyStatusPillStyle(
+            ErrorPillBorder, ErrorPillText,
+            LocalizationService.T($"严重冲突 {report.ErrorCount}", $"Errors {report.ErrorCount}"),
+            report.ErrorCount > 0,
+            Color.FromRgb(0x38, 0x1E, 0x22), Color.FromRgb(0xE5, 0x53, 0x53), Color.FromRgb(0xFF, 0x9E, 0x9E));
+        ApplyStatusPillStyle(
+            WarnPillBorder, WarnPillText,
+            LocalizationService.T($"警告提醒 {report.WarningCount}", $"Warnings {report.WarningCount}"),
+            report.WarningCount > 0,
+            Color.FromRgb(0x3A, 0x2F, 0x15), Color.FromRgb(0xE5, 0xA9, 0x3B), Color.FromRgb(0xFF, 0xD8, 0x7A));
+        ApplyStatusPillStyle(
+            InfoPillBorder, InfoPillText,
+            LocalizationService.T($"联机/提示 {report.InfoCount}", $"Info {report.InfoCount}"),
+            report.InfoCount > 0,
+            Color.FromRgb(0x1B, 0x2A, 0x42), Color.FromRgb(0x4F, 0x8C, 0xFF), Color.FromRgb(0xA9, 0xC8, 0xFF));
 
         CleanBanner.Visibility = report.IsClean ? Visibility.Visible : Visibility.Collapsed;
 
-        var installedCards = _installedCardsProvider?.Invoke() ?? Array.Empty<InstalledCardItem>();
         var items = report.Issues.Select(i => new CompatibilityIssueViewItem
         {
             SourceIssue = i,
@@ -124,6 +142,31 @@ public partial class CompatibilityDialog : Window
 
         IssuesListControl.ItemsSource = items;
         NoItemsHint.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Height = items.Count <= 1 ? 500 : 600;
+    }
+
+    private static void ApplyStatusPillStyle(
+        Border border,
+        TextBlock label,
+        string text,
+        bool isActive,
+        Color activeBg,
+        Color activeBorder,
+        Color activeFg)
+    {
+        label.Text = text;
+        if (isActive)
+        {
+            border.Background = new SolidColorBrush(activeBg);
+            border.BorderBrush = new SolidColorBrush(activeBorder);
+            label.Foreground = new SolidColorBrush(activeFg);
+        }
+        else
+        {
+            border.Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x21, 0x2E));
+            border.BorderBrush = new SolidColorBrush(Color.FromRgb(0x2D, 0x37, 0x4B));
+            label.Foreground = new SolidColorBrush(Color.FromRgb(0x7D, 0x8A, 0xA0));
+        }
     }
 
     private static List<AffectedModMiniCard> BuildMiniCards(

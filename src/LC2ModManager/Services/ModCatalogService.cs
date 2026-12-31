@@ -39,7 +39,7 @@ public static class ModCatalogService
 
     private static readonly HashSet<int> GameplayNexusIds = new()
     {
-        2, 5, 7, 10, 13, 23, 27, 28, 30, 31, 32, 33
+        2, 5, 7, 10, 13, 23, 27, 28, 30
     };
 
     private static readonly HashSet<string> GameplayGitHubRepos = new(StringComparer.OrdinalIgnoreCase)
@@ -98,6 +98,7 @@ public static class ModCatalogService
             }
         }
 
+        if (!mod.IsGitHub && mod.ModId is 31 or 32 or 33) return false;
         if (!mod.IsGitHub && GameplayNexusIds.Contains(mod.ModId)) return true;
         if (mod.IsGitHub && GameplayGitHubRepos.Contains(mod.GitHubRepo)) return true;
 
@@ -267,9 +268,39 @@ public static class ModCatalogService
         }
 
         // 2. Known LC2 mod rules
-        if (nexusModId is 31 or 32 or 33)
+        if (nexusModId is 31 or 33)
         {
-            bool hasCore = isModInstalled(28, "2231825198/-", "Hextech", "HexBody");
+            bool hasModSettings = isModInstalled(32, "baixiaoxiao831/LC2-ModSettings", "LC2ModSettings");
+            bool hasCatalog32 = catalog.Any(m => !m.IsGitHub && m.ModId == 32);
+            string missingDetail = nexusModId == 31
+                ? LocalizationService.T("可选搭配：安装后可在游戏内设置菜单调整显示与过滤选项", "Optional: install to adjust display/filter options in-game")
+                : LocalizationService.T("可选搭配：安装后可在游戏内设置菜单可视化调整 DPS 面板", "Optional: install to configure the DPS panel in-game");
+
+            items.Add(new ModDependencyItem
+            {
+                Name = LocalizationService.T("LC2 ModSettings（可选）", "LC2 ModSettings (Optional)"),
+                Detail = hasModSettings
+                    ? LocalizationService.T("已安装，可在游戏内设置菜单中调整选项", "Installed — configurable via in-game Mod Settings menu")
+                    : missingDetail,
+                IsInstalled = hasModSettings,
+                IsOptionalOrExternal = true,
+                ActionTargetType = hasModSettings ? "None" : (hasCatalog32 ? "Nexus" : "None"),
+                ActionTarget = hasCatalog32 ? "32" : string.Empty
+            });
+        }
+
+        var pluginFileName = string.IsNullOrWhiteSpace(pluginFilePath) ? string.Empty : Path.GetFileName(pluginFilePath);
+        bool isHexAddon = pluginFileName.Contains("海克斯锻体附属", StringComparison.OrdinalIgnoreCase)
+                       || pluginFileName.Contains("海克斯科技附属", StringComparison.OrdinalIgnoreCase);
+        if (isHexAddon)
+        {
+            bool hasCore = settings.InstalledMods.Any(r =>
+                    r.NexusModId == 28 ||
+                    string.Equals(r.GitHubRepo, "2231825198/-", StringComparison.OrdinalIgnoreCase))
+                || plugins.Any(p =>
+                    Path.GetFileName(p.RelativeKey).Equals("海克斯锻体.dll", StringComparison.OrdinalIgnoreCase));
+
+            bool hasCatalog28 = catalog.Any(m => !m.IsGitHub && m.ModId == 28);
             items.Add(new ModDependencyItem
             {
                 Name = LocalizationService.T("海克斯锻体（核心本体）", "Hextech Body Tempering (Core)"),
@@ -277,12 +308,17 @@ public static class ModCatalogService
                     ? LocalizationService.T("已安装核心本体", "Core mod installed")
                     : LocalizationService.T("此扩展模块需要核心本体支持", "Required core mod for this add-on"),
                 IsInstalled = hasCore,
-                ActionTargetType = hasCore ? "None" : (catalog.Any(m => m.ModId == 28) ? "Nexus" : "GitHub"),
-                ActionTarget = catalog.Any(m => m.ModId == 28) ? "28" : "2231825198/-"
+                ActionTargetType = hasCore ? "None" : (hasCatalog28 ? "Nexus" : "GitHub"),
+                ActionTarget = hasCatalog28 ? "28" : "2231825198/-"
             });
         }
 
-        if (nexusModId == 8)
+        var catalogModName = nexusModId.HasValue
+            ? catalog.FirstOrDefault(m => !m.IsGitHub && m.ModId == nexusModId.Value)?.Name ?? string.Empty
+            : string.Empty;
+        bool isUnityExplorer = pluginFileName.Contains("UnityExplorer", StringComparison.OrdinalIgnoreCase)
+                            || catalogModName.Contains("UnityExplorer", StringComparison.OrdinalIgnoreCase);
+        if (isUnityExplorer)
         {
             bool hasLib = plugins.Any(p => p.RelativeKey.Contains("UniverseLib", StringComparison.OrdinalIgnoreCase));
             items.Add(new ModDependencyItem
@@ -324,7 +360,25 @@ public static class ModCatalogService
         }
         if (manifest == null && !string.IsNullOrWhiteSpace(pluginFilePath))
         {
-            manifest = ModManifestService.FindAdjacentToPlugin(pluginFilePath);
+            if (!string.IsNullOrWhiteSpace(gameDir))
+            {
+                try
+                {
+                    var pluginsDir = PluginManagerService.GetPluginsDir(gameDir);
+                    var rel = Path.GetRelativePath(pluginsDir, pluginFilePath).Replace('\\', '/');
+                    if (rel.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+                        rel = rel[..^".disabled".Length];
+                    if (!rel.StartsWith("..", StringComparison.Ordinal))
+                    {
+                        manifest = settings.InstalledMods.FirstOrDefault(r =>
+                            r.Manifest != null &&
+                            r.PluginKeys.Contains(rel, StringComparer.OrdinalIgnoreCase))?.Manifest;
+                    }
+                }
+                catch { }
+            }
+
+            manifest ??= ModManifestService.FindAdjacentToPlugin(pluginFilePath);
         }
 
         if (manifest?.Dependencies != null && manifest.Dependencies.Count > 0)
@@ -380,6 +434,67 @@ public static class ModCatalogService
                         IsInstalled = installed,
                         ActionTargetType = installed ? "None" : "Nexus",
                         ActionTarget = val
+                    });
+                    continue;
+                }
+
+                if (kind == "thunderstore")
+                {
+                    var idx = val.IndexOf('-');
+                    var pkgName = idx >= 0 && idx + 1 < val.Length ? val[(idx + 1)..] : val;
+                    var normPkg = ModManifestService.NormalizePackageMatchKey(pkgName);
+                    if (string.IsNullOrEmpty(normPkg)) continue;
+
+                    static bool NormMatch(string candidate, string target)
+                    {
+                        if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(target)) return false;
+                        if (candidate.Contains(target, StringComparison.Ordinal)) return true;
+                        return candidate.Length >= 4 && target.Contains(candidate, StringComparison.Ordinal);
+                    }
+
+                    bool installed = settings.InstalledMods.Any(r =>
+                        NormMatch(ModManifestService.NormalizePackageMatchKey(r.Name), normPkg) ||
+                        NormMatch(ModManifestService.NormalizePackageMatchKey(r.Manifest?.Name), normPkg) ||
+                        NormMatch(ModManifestService.NormalizePackageMatchKey(r.Manifest?.Id), normPkg) ||
+                        (!string.IsNullOrWhiteSpace(r.GitHubRepo) &&
+                         NormMatch(ModManifestService.NormalizePackageMatchKey(r.GitHubRepo.Split('/').LastOrDefault()), normPkg)) ||
+                        r.PluginKeys.Any(k => NormMatch(
+                            ModManifestService.NormalizePackageMatchKey(Path.GetFileNameWithoutExtension(k)), normPkg)))
+                        || plugins.Any(p =>
+                            NormMatch(ModManifestService.NormalizePackageMatchKey(p.DisplayName), normPkg) ||
+                            NormMatch(ModManifestService.NormalizePackageMatchKey(Path.GetFileNameWithoutExtension(p.RelativeKey)), normPkg));
+
+                    var catMod = catalog.FirstOrDefault(m =>
+                        NormMatch(ModManifestService.NormalizePackageMatchKey(m.Name), normPkg) ||
+                        (m.IsGitHub && NormMatch(
+                            ModManifestService.NormalizePackageMatchKey(m.GitHubRepo.Split('/').LastOrDefault()), normPkg)));
+
+                    string displayName = catMod?.Name ?? val;
+                    if (items.Any(i => i.Name.Equals(displayName, StringComparison.OrdinalIgnoreCase) ||
+                                       i.Name.Equals(val, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
+                    string actionType = "None";
+                    string actionTarget = string.Empty;
+                    if (!installed && catMod != null)
+                    {
+                        actionType = catMod.IsGitHub ? "GitHub" : "Nexus";
+                        actionTarget = catMod.IsGitHub ? catMod.GitHubRepo : catMod.ModId.ToString();
+                    }
+
+                    string verSuffix = !string.IsNullOrWhiteSpace(minVer)
+                        ? LocalizationService.T($"（建议 ≥ {minVer}）", $" (>= {minVer})")
+                        : string.Empty;
+
+                    items.Add(new ModDependencyItem
+                    {
+                        Name = displayName,
+                        Detail = installed
+                            ? LocalizationService.T($"已安装该依赖模组{verSuffix}", $"Dependency installed{verSuffix}")
+                            : LocalizationService.T($"清单声明的前置依赖{verSuffix}", $"Declared manifest dependency{verSuffix}"),
+                        IsInstalled = installed,
+                        ActionTargetType = actionType,
+                        ActionTarget = actionTarget
                     });
                     continue;
                 }

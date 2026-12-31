@@ -115,11 +115,12 @@ public partial class NexusWebDialog : Window
         catch (Exception ex)
         {
             LoadingText.Text = $"内置浏览器初始化失败：{ex.Message}";
-            var res = MessageBox.Show(
+            var res = ThemedMessageDialog.Show(
                 $"内置浏览器 (WebView2) 初始化失败：\n{ex.Message}\n\n是否改为在外部浏览器打开？",
                 "内置浏览器不可用",
                 MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
+                MessageBoxImage.Warning,
+                this);
             if (res == MessageBoxResult.Yes)
             {
                 OpenExternalRequested = true;

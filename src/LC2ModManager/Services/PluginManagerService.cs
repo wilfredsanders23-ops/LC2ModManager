@@ -134,7 +134,8 @@ public static class PluginManagerService
         string filePath,
         string gameDir,
         AppSettings settings,
-        PendingNexusInstall? nexusMeta = null)
+        PendingNexusInstall? nexusMeta = null,
+        string? thumbsCacheDir = null)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
@@ -192,16 +193,24 @@ public static class PluginManagerService
             RemoveManagedFiles(existingRecord, gameDir);
         }
 
+        var recordIdHint = existingRecord?.Id ?? Guid.NewGuid().ToString("N")[..12];
         Lc2ModManifest? packageManifest = null;
+        string? cachedLocalIconPath = null;
         List<string> installedFilesRelativeToBepInEx;
         if (ext == ".dll")
         {
             installedFilesRelativeToBepInEx = InstallBareDll(filePath, gameDir);
             packageManifest = ModManifestService.FindAdjacentToPlugin(filePath);
+            var adjIcon = ModManifestService.FindAdjacentIcon(filePath);
+            if (!string.IsNullOrWhiteSpace(adjIcon))
+            {
+                cachedLocalIconPath = CacheLocalIcon(adjIcon, thumbsCacheDir, recordIdHint);
+            }
         }
         else
         {
-            (installedFilesRelativeToBepInEx, packageManifest) = InstallModZip(filePath, gameDir);
+            (installedFilesRelativeToBepInEx, packageManifest, cachedLocalIconPath) =
+                InstallModZip(filePath, gameDir, thumbsCacheDir, recordIdHint);
         }
 
         if (installedFilesRelativeToBepInEx.Count == 0)
@@ -221,7 +230,7 @@ public static class PluginManagerService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var record = existingRecord ?? new InstalledModRecord();
+        var record = existingRecord ?? new InstalledModRecord { Id = recordIdHint };
         if (nexusMeta != null)
         {
             if (nexusMeta.ModId.HasValue) record.NexusModId = nexusMeta.ModId;
@@ -279,6 +288,11 @@ public static class PluginManagerService
                 var mSum = packageManifest.GetDisplaySummary(useChinese: true);
                 if (!string.IsNullOrWhiteSpace(mSum)) record.Summary = mSum;
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(cachedLocalIconPath) && string.IsNullOrWhiteSpace(record.PictureUrl))
+        {
+            record.PictureUrl = cachedLocalIconPath;
         }
 
         record.InstalledAt = DateTime.UtcNow;
@@ -351,7 +365,11 @@ public static class PluginManagerService
         return new List<string> { $"plugins/{fileName}" };
     }
 
-    private static (List<string> Files, Lc2ModManifest? Manifest) InstallModZip(string zipPath, string gameDir)
+    private static (List<string> Files, Lc2ModManifest? Manifest, string? CachedLocalIconPath) InstallModZip(
+        string zipPath,
+        string gameDir,
+        string? thumbsCacheDir,
+        string recordIdHint)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "LC2MM_mod_" + Guid.NewGuid().ToString("N"));
         try
@@ -361,6 +379,15 @@ public static class PluginManagerService
 
             var root = ZipSafety.UnwrapSingleWrapperFolder(tempDir);
             var manifest = ModManifestService.FindAndParseInDirectory(root);
+
+            // Cache icon.png / local cover BEFORE finally deletes tempDir
+            string? cachedIconPath = null;
+            var localIcon = ModManifestService.FindIconInDirectory(root, manifest);
+            if (!string.IsNullOrWhiteSpace(localIcon))
+            {
+                cachedIconPath = CacheLocalIcon(localIcon, thumbsCacheDir, recordIdHint);
+            }
+
             var bepInExDir = GetBepInExDir(gameDir);
             Directory.CreateDirectory(GetPluginsDir(gameDir));
             Directory.CreateDirectory(GetConfigDir(gameDir));
@@ -370,11 +397,11 @@ public static class PluginManagerService
 
             if (bepInExSub != null)
             {
-                return (CopyStructuredSubDirs(bepInExSub, bepInExDir), manifest);
+                return (CopyStructuredSubDirs(bepInExSub, bepInExDir), manifest, cachedIconPath);
             }
             if (hasTopLevelSub)
             {
-                return (CopyStructuredSubDirs(root, bepInExDir), manifest);
+                return (CopyStructuredSubDirs(root, bepInExDir), manifest, cachedIconPath);
             }
 
             var installed = new List<string>();
@@ -395,11 +422,31 @@ public static class PluginManagerService
                 File.Copy(srcFile, dest, true);
                 installed.Add(Path.GetRelativePath(bepInExDir, dest).Replace('\\', '/'));
             }
-            return (installed, manifest);
+            return (installed, manifest, cachedIconPath);
         }
         finally
         {
             ZipSafety.TryDeleteDirectory(tempDir);
+        }
+    }
+
+    private static string? CacheLocalIcon(string sourceIconPath, string? thumbsCacheDir, string recordIdHint)
+    {
+        if (string.IsNullOrWhiteSpace(thumbsCacheDir) || string.IsNullOrWhiteSpace(sourceIconPath) || !File.Exists(sourceIconPath))
+            return null;
+        try
+        {
+            Directory.CreateDirectory(thumbsCacheDir);
+            var ext = Path.GetExtension(sourceIconPath).ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(ext)) ext = ".png";
+            var safeId = SanitizeName(recordIdHint);
+            var dest = Path.Combine(thumbsCacheDir, $"local_{safeId}{ext}");
+            File.Copy(sourceIconPath, dest, overwrite: true);
+            return dest;
+        }
+        catch
+        {
+            return null;
         }
     }
 

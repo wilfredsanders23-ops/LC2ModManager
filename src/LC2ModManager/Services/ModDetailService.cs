@@ -18,6 +18,7 @@ public sealed class ModChangelogEntry
 public sealed class ModDetailData
 {
     public string FullDescription { get; set; } = string.Empty;
+    public string RawMarkdown { get; set; } = string.Empty;
     public List<ModChangelogEntry> Changelogs { get; set; } = new();
     public bool LoadedFromRemote { get; set; }
 }
@@ -60,20 +61,22 @@ public static class ModDetailService
 
         var data = new ModDetailData
         {
-            FullDescription = fallbackSummary ?? string.Empty
+            FullDescription = fallbackSummary ?? string.Empty,
+            RawMarkdown = fallbackSummary ?? string.Empty
         };
 
         try
         {
             if (!string.IsNullOrWhiteSpace(gitHubRepo))
             {
-                var readmeTask = FetchGitHubReadmeAsync(gitHubRepo, ct);
+                var readmeTask = FetchGitHubReadmeRawAsync(gitHubRepo, ct);
                 var logTask = FetchGitHubChangelogsAsync(gitHubRepo, ct);
                 await Task.WhenAll(readmeTask, logTask);
 
                 if (!string.IsNullOrWhiteSpace(readmeTask.Result))
                 {
-                    data.FullDescription = readmeTask.Result;
+                    data.RawMarkdown = SanitizeMarkdownForRichDisplay(readmeTask.Result);
+                    data.FullDescription = FormatMarkdownToReadablePlainText(readmeTask.Result);
                     data.LoadedFromRemote = true;
                 }
                 if (logTask.Result.Count > 0)
@@ -84,13 +87,14 @@ public static class ModDetailService
             }
             else if (nexusModId.HasValue)
             {
-                var descTask = FetchNexusDescriptionAsync(nexusModId.Value, ct);
+                var descTask = FetchNexusDescriptionRawAsync(nexusModId.Value, ct);
                 var logTask = FetchNexusChangelogsAsync(nexusModId.Value, ct);
                 await Task.WhenAll(descTask, logTask);
 
                 if (!string.IsNullOrWhiteSpace(descTask.Result))
                 {
-                    data.FullDescription = descTask.Result;
+                    data.RawMarkdown = ConvertNexusMarkupToLightMarkdown(descTask.Result);
+                    data.FullDescription = FormatRichTextToReadablePlainText(descTask.Result);
                     data.LoadedFromRemote = true;
                 }
                 if (logTask.Result.Count > 0)
@@ -117,6 +121,12 @@ public static class ModDetailService
     }
 
     public static async Task<string> FetchNexusDescriptionAsync(int modId, CancellationToken ct = default)
+    {
+        var raw = await FetchNexusDescriptionRawAsync(modId, ct);
+        return FormatRichTextToReadablePlainText(raw);
+    }
+
+    private static async Task<string> FetchNexusDescriptionRawAsync(int modId, CancellationToken ct = default)
     {
         var query = $"{{ legacyMods(ids: [{{ gameId: {NexusModsService.GameId}, modId: {modId} }}]) {{ nodes {{ modId description summary }} }} }}";
         var payload = JsonSerializer.Serialize(new { query });
@@ -147,7 +157,7 @@ public static class ModDetailService
         {
             raw = sumEl.GetString();
         }
-        return FormatRichTextToReadablePlainText(raw ?? string.Empty);
+        return raw ?? string.Empty;
     }
 
     public static async Task<List<ModChangelogEntry>> FetchNexusChangelogsAsync(int modId, CancellationToken ct = default)
@@ -176,6 +186,12 @@ public static class ModDetailService
 
     public static async Task<string> FetchGitHubReadmeAsync(string repoSlug, CancellationToken ct = default)
     {
+        var raw = await FetchGitHubReadmeRawAsync(repoSlug, ct);
+        return FormatMarkdownToReadablePlainText(raw);
+    }
+
+    private static async Task<string> FetchGitHubReadmeRawAsync(string repoSlug, CancellationToken ct = default)
+    {
         foreach (var branch in new[] { "main", "master" })
         {
             try
@@ -183,8 +199,7 @@ public static class ModDetailService
                 var url = $"https://raw.githubusercontent.com/{repoSlug}/{branch}/README.md";
                 using var resp = await Http.GetAsync(url, ct);
                 if (!resp.IsSuccessStatusCode) continue;
-                var md = await resp.Content.ReadAsStringAsync(ct);
-                return FormatMarkdownToReadablePlainText(md);
+                return await resp.Content.ReadAsStringAsync(ct);
             }
             catch { }
         }
@@ -301,6 +316,56 @@ public static class ModDetailService
         s = Regex.Replace(s, @"<[^>]+>", string.Empty);
         s = WebUtility.HtmlDecode(s);
         s = s.Replace("\r\n", "\n").Replace('\r', '\n');
+        s = Regex.Replace(s, @"\n{3,}", "\n\n");
+        return s.Trim();
+    }
+
+    public static string SanitizeMarkdownForRichDisplay(string md)
+    {
+        if (string.IsNullOrWhiteSpace(md)) return string.Empty;
+        var s = md;
+        s = Regex.Replace(s, @"\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)", string.Empty);
+        s = Regex.Replace(s, @"!\[[^\]]*\]\([^)]+\)", string.Empty);
+        s = Regex.Replace(s, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<h[1-6][^>]*>(.*?)</h[1-6]>", "\n## $1\n", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"<(?:strong|b)[^>]*>(.*?)</(?:strong|b)>", "**$1**", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"<code[^>]*>(.*?)</code>", "`$1`", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"<li[^>]*>", "- ", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"</(?:li|p|div)>", "\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<[^>]+>", string.Empty);
+        s = WebUtility.HtmlDecode(s);
+        s = s.Replace("\r\n", "\n").Replace('\r', '\n');
+        s = Regex.Replace(s, @"[ \t]+\n", "\n");
+        s = Regex.Replace(s, @"\n{3,}", "\n\n");
+        return s.Trim();
+    }
+
+    public static string ConvertNexusMarkupToLightMarkdown(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var s = raw;
+        s = Regex.Replace(s, @"\[img\].*?\[/img\]", string.Empty, RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"\[heading\](.*?)\[/heading\]", "\n## $1\n", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"\[size=(?:[4-7]|[12][0-9]|3[0-9])\]([^\r\n]{1,80})\[/size\]", "\n## $1\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<h[1-6][^>]*>(.*?)</h[1-6]>", "\n## $1\n", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"^\s*\[b\]([^\r\n]{2,60})\[/b\]\s*$", "\n### $1\n", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        s = Regex.Replace(s, @"\[b\](.*?)\[/b\]", "**$1**", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"<(?:strong|b)[^>]*>(.*?)</(?:strong|b)>", "**$1**", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"\[code\](.*?)\[/code\]", "`$1`", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"<code[^>]*>(.*?)</code>", "`$1`", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"\[url=(https?://[^\]]+)\](.*?)\[/url\]", "[$2]($1)", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"<a[^>]+href=[""'](https?://[^""']+)[""'][^>]*>(.*?)</a>", "[$2]($1)", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        s = Regex.Replace(s, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"</p\s*>", "\n\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"</div\s*>", "\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<li[^>]*>", "- ", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"</li\s*>", "\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\[\*\]", "- ", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\[/?(?:i|u|s|center|left|right|list|quote|spoiler|line|font|size|color|url|youtube|video)(?:=[^\]]*)?\]", string.Empty, RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<[^>]+>", string.Empty);
+        s = WebUtility.HtmlDecode(s);
+        s = s.Replace("\r\n", "\n").Replace('\r', '\n');
+        s = Regex.Replace(s, @"[ \t]+\n", "\n");
         s = Regex.Replace(s, @"\n{3,}", "\n\n");
         return s.Trim();
     }

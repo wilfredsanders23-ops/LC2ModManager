@@ -13,7 +13,8 @@ public enum CompatibilityQuickActionKind
     EnableMod,
     DisableMod,
     OpenLogs,
-    OpenOnlineStore
+    OpenOnlineStore,
+    LaunchVanilla
 }
 
 public sealed class CompatibilityIssue

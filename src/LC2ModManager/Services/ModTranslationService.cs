@@ -68,6 +68,61 @@ public sealed class ModTranslationService
         return cjk >= 4 && (double)cjk / nonWs >= 0.12;
     }
 
+    private static (int CjkCount, int AsciiLetters) CountScriptChars(string text)
+    {
+        int cjk = 0;
+        int ascii = 0;
+        foreach (char ch in text)
+        {
+            if (ch >= '\u4E00' && ch <= '\u9FFF') cjk++;
+            else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) ascii++;
+        }
+        return (cjk, ascii);
+    }
+
+    /// <summary>Splits bilingual "中文。 English..." or "English. 中文..." summaries to show only the active language.</summary>
+    public static string ExtractSingleLanguageSummary(string? summary, bool preferChinese)
+    {
+        if (string.IsNullOrWhiteSpace(summary)) return string.Empty;
+        var text = summary.Trim();
+
+        // Case 1: Chinese segment followed by English-only tail (e.g. "支持中英文。 Configure DPS, LootLens...")
+        var zhThenEn = System.Text.RegularExpressions.Regex.Match(
+            text,
+            @"^(.+?[。！？\n])\s+([A-Za-z][^\u4E00-\u9FFF]*)$",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (zhThenEn.Success)
+        {
+            var first = zhThenEn.Groups[1].Value.Trim();
+            var second = zhThenEn.Groups[2].Value.Trim();
+            var (cjk1, _) = CountScriptChars(first);
+            var (cjk2, asc2) = CountScriptChars(second);
+            if (cjk1 >= 8 && cjk2 == 0 && asc2 >= 25)
+            {
+                return preferChinese ? first : second;
+            }
+        }
+
+        // Case 2: English-only segment followed by Chinese tail
+        var enThenZh = System.Text.RegularExpressions.Regex.Match(
+            text,
+            @"^([^\u4E00-\u9FFF]+?[.!?\n])\s+(.+)$",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (enThenZh.Success)
+        {
+            var first = enThenZh.Groups[1].Value.Trim();
+            var second = enThenZh.Groups[2].Value.Trim();
+            var (cjk1, asc1) = CountScriptChars(first);
+            var (cjk2, _) = CountScriptChars(second);
+            if (cjk1 == 0 && asc1 >= 25 && cjk2 >= 8)
+            {
+                return preferChinese ? second : first;
+            }
+        }
+
+        return text;
+    }
+
     public string GetDisplaySummary(int? modId, string? originalSummary, bool translateEnabled)
     {
         var orig = originalSummary ?? string.Empty;

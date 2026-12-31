@@ -35,6 +35,16 @@ public partial class ShareCodeDialog : Window
         CopyLinkBtn.Visibility = isExport ? Visibility.Visible : Visibility.Collapsed;
         LoadFileBtn.Visibility = isExport ? Visibility.Collapsed : Visibility.Visible;
         OkBtn.Content = isExport ? LocalizationService.T("关闭", "Close") : LocalizationService.T("导入", "Import");
+
+        if (isExport)
+        {
+            CancelBtn.Visibility = Visibility.Collapsed;
+            CopyBtn.Style = (Style)FindResource("PrimaryButton");
+            CopyBtn.IsDefault = true;
+            OkBtn.Style = (Style)FindResource("SecondaryButton");
+            OkBtn.IsDefault = false;
+            OkBtn.IsCancel = true;
+        }
     }
 
     private void SaveFile_Click(object sender, RoutedEventArgs e)
@@ -48,7 +58,7 @@ public partial class ShareCodeDialog : Window
         if (dlg.ShowDialog() == true)
         {
             File.WriteAllText(dlg.FileName, _jsonContent, new UTF8Encoding(false));
-            MessageBox.Show($"已保存至：{dlg.FileName}", "导出成功", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageDialog.Show($"已保存至：{dlg.FileName}", "导出成功", MessageBoxButton.OK, MessageBoxImage.Information, this);
         }
     }
 
@@ -68,11 +78,12 @@ public partial class ShareCodeDialog : Window
     private void Copy_Click(object sender, RoutedEventArgs e)
     {
         Clipboard.SetText(CodeBox.Text);
-        MessageBox.Show(
+        ThemedMessageDialog.Show(
             LocalizationService.T("分享码已复制到剪贴板，可以直接发给好友。", "Share code copied to clipboard."),
             LocalizationService.T("已复制", "Copied"),
             MessageBoxButton.OK,
-            MessageBoxImage.Information);
+            MessageBoxImage.Information,
+            this);
     }
 
     private void CopyLink_Click(object sender, RoutedEventArgs e)
@@ -81,17 +92,18 @@ public partial class ShareCodeDialog : Window
         {
             var link = Lc2ProtocolService.BuildPresetLink(CodeBox.Text);
             Clipboard.SetText(link);
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 LocalizationService.T(
                     "lc2mm:// 一键方案链接已复制到剪贴板！\n\n已注册 lc2mm:// 协议的好友直接点击链接即可导入方案；未注册的好友也可以直接粘贴到「导入方案」框中使用。",
                     "lc2mm:// one-click preset link copied to clipboard!\n\nFriends with lc2mm:// registered can click it directly to import, or paste it into the Import dialog."),
                 LocalizationService.T("已复制链接", "Link Copied"),
                 MessageBoxButton.OK,
-                MessageBoxImage.Information);
+                MessageBoxImage.Information,
+                this);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageDialog.Show(ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning, this);
         }
     }
 
@@ -99,7 +111,7 @@ public partial class ShareCodeDialog : Window
     {
         if (!_isExport && string.IsNullOrWhiteSpace(CodeBox.Text))
         {
-            MessageBox.Show("请粘贴分享码或选择 JSON 文件。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageDialog.Show("请粘贴分享码或选择 JSON 文件。", Title, MessageBoxButton.OK, MessageBoxImage.Warning, this);
             return;
         }
         DialogResult = true;

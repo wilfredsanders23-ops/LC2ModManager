@@ -13,10 +13,12 @@ public sealed class SettingsService
     };
 
     private readonly AppPaths _paths;
+    private readonly bool _readOnly;
 
-    public SettingsService(AppPaths paths)
+    public SettingsService(AppPaths paths, bool readOnly = false)
     {
         _paths = paths;
+        _readOnly = readOnly;
     }
 
     public AppSettings Load()
@@ -46,6 +48,7 @@ public sealed class SettingsService
 
     public void Save(AppSettings settings)
     {
+        if (_readOnly) return;
         _paths.EnsureBaseDirectories();
         EnsureDefaultPreset(settings);
         var json = JsonSerializer.Serialize(settings, JsonOptions);

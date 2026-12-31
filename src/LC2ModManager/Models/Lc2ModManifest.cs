@@ -32,6 +32,9 @@ public sealed class Lc2ModManifest
     [JsonPropertyName("summary_zh")]
     public string SummaryZh { get; set; } = string.Empty;
 
+    [JsonPropertyName("websiteUrl")]
+    public string WebsiteUrl { get; set; } = string.Empty;
+
     [JsonPropertyName("category")]
     public string Category { get; set; } = string.Empty;
 

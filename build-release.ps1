@@ -12,7 +12,7 @@ $releaseDir = Join-Path $root 'release'
 # Read version from .csproj
 [xml]$csproj = Get-Content -LiteralPath $proj -Raw
 $version = $csproj.Project.PropertyGroup.Version
-if ([string]::IsNullOrWhiteSpace($version)) { $version = '2.9.1' }
+if ([string]::IsNullOrWhiteSpace($version)) { $version = '2.10.0' }
 
 Write-Host "=== LC2 Mod Manager v$version Release Builder ===" -ForegroundColor Cyan
 
@@ -21,6 +21,7 @@ dotnet run --project $tests
 if ($LASTEXITCODE -ne 0) { throw "Unit tests failed (exit $LASTEXITCODE)." }
 
 Write-Host "`n[2/3] Publishing Release (SelfContained=$SelfContained)..." -ForegroundColor Yellow
+$stagePublishDir = Join-Path $env:TEMP ("LC2MM_pub_" + [Guid]::NewGuid().ToString('N'))
 $scArg = if ($SelfContained) { 'true' } else { 'false' }
 $pubArgs = @(
     'publish', $proj,
@@ -28,24 +29,33 @@ $pubArgs = @(
     '-r', 'win-x64',
     '--self-contained', $scArg,
     '-p:PublishSingleFile=true',
-    '-o', $publishDir
+    '-o', $stagePublishDir
 )
 if ($SelfContained) {
     $pubArgs += '-p:IncludeNativeLibrariesForSelfExtract=true'
 }
-dotnet @pubArgs
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed (exit $LASTEXITCODE)." }
 
-Write-Host "`n[3/3] Creating release zip..." -ForegroundColor Yellow
-New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-$suffix = if ($SelfContained) { 'standalone' } else { 'win-x64' }
-$zipName = "LC2ModManager-v$version-$suffix.zip"
-$zipPath = Join-Path $releaseDir $zipName
 $stageDir = Join-Path $env:TEMP ("LC2MM_stage_" + [Guid]::NewGuid().ToString('N'))
-
 try {
+    dotnet @pubArgs
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed (exit $LASTEXITCODE)." }
+
+    New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
+    try {
+        Copy-Item -LiteralPath (Join-Path $stagePublishDir 'LC2ModManager.exe') -Destination (Join-Path $publishDir 'LC2ModManager.exe') -Force -ErrorAction Stop
+    }
+    catch [System.UnauthorizedAccessException], [System.IO.IOException] {
+        Write-Warning "publish\LC2ModManager.exe is currently running; skipped updating local publish copy (release zip was still built)."
+    }
+
+    Write-Host "`n[3/3] Creating release zip..." -ForegroundColor Yellow
+    New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+    $suffix = if ($SelfContained) { 'standalone' } else { 'win-x64' }
+    $zipName = "LC2ModManager-v$version-$suffix.zip"
+    $zipPath = Join-Path $releaseDir $zipName
+
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-    Copy-Item -LiteralPath (Join-Path $publishDir 'LC2ModManager.exe') -Destination $stageDir
+    Copy-Item -LiteralPath (Join-Path $stagePublishDir 'LC2ModManager.exe') -Destination $stageDir
     foreach ($doc in @('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md')) {
         $docPath = Join-Path $root $doc
         if (Test-Path -LiteralPath $docPath) {
@@ -63,12 +73,14 @@ try {
     Write-Host "`nDone! Package created: $zipPath ($sizeMb MB)" -ForegroundColor Green
 }
 finally {
-    if (Test-Path -LiteralPath $stageDir) {
-        Add-Type -AssemblyName Microsoft.VisualBasic
-        try {
-            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($stageDir, 'OnlyErrorDialogs', 'SendToRecycleBin')
-        } catch {
-            Write-Warning "Temporary staging directory retained at: $stageDir"
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    foreach ($tmpDir in @($stageDir, $stagePublishDir)) {
+        if (Test-Path -LiteralPath $tmpDir) {
+            try {
+                [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($tmpDir, 'OnlyErrorDialogs', 'SendToRecycleBin')
+            } catch {
+                Write-Warning "Temporary staging directory retained at: $tmpDir"
+            }
         }
     }
 }

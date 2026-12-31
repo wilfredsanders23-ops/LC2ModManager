@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/wilfredsanders23-ops/LC2ModManager/main/schemas/registry.schema.json",
+  "title": "LC2ModManager Remote GitHub Registry (registry/mods.json)",
+  "description": "Curated GitHub mod index fetched at runtime by LC2 Mod Manager.",
+  "type": "object",
+  "required": ["mods"],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference URL."
+    },
+    "schema": {
+      "type": "integer",
+      "const": 1,
+      "default": 1,
+      "description": "Registry schema version (currently 1)."
+    },
+    "updatedAt": {
+      "type": "string",
+      "description": "Last updated date string (e.g. YYYY-MM-DD)."
+    },
+    "mods": {
+      "type": "array",
+      "description": "List of curated GitHub mod repositories.",
+      "items": {
+        "type": "object",
+        "required": ["repo"],
+        "additionalProperties": true,
+        "properties": {
+          "repo": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+            "description": "GitHub repository slug in owner/repo format."
+          },
+          "name": {
+            "type": "string",
+            "description": "Chinese / default display name."
+          },
+          "name_en": {
+            "type": "string",
+            "description": "English display name."
+          },
+          "author": {
+            "type": "string",
+            "description": "Author display name."
+          },
+          "summary_zh": {
+            "type": "string",
+            "description": "One-line Chinese summary."
+          },
+          "summary_en": {
+            "type": "string",
+            "description": "One-line English summary."
+          },
+          "linkedNexusModId": {
+            "type": ["integer", "null"],
+            "description": "Optional linked Nexus Mods ID for merging/cover reuse."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "hud",
+                "ui",
+                "gameplay",
+                "balance",
+                "cheat",
+                "coop",
+                "coop-safe",
+                "multiplayer",
+                "tool",
+                "lib",
+                "library",
+                "framework",
+                "visual",
+                "skin",
+                "font",
+                "audio",
+                "texture"
+              ]
+            }
+          },
+          "coopSafe": {
+            "type": ["boolean", "null"],
+            "description": "true if client-side safe for multiplayer co-op."
+          }
+        }
+      }
+    }
+  }
+}

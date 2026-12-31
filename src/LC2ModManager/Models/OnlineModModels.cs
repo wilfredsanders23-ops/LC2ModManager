@@ -11,6 +11,7 @@ public sealed class OnlineModInfo
     public DateTime UpdatedAt { get; set; }
     public int Downloads { get; set; }
     public int Endorsements { get; set; }
+    public bool HasGitHubStars { get; set; }
     public int? LatestMainFileId { get; set; }
     public string? LatestMainFileName { get; set; }
 
