@@ -12,7 +12,7 @@ $releaseDir = Join-Path $root 'release'
 # Read version from .csproj
 [xml]$csproj = Get-Content -LiteralPath $proj -Raw
 $version = $csproj.Project.PropertyGroup.Version
-if ([string]::IsNullOrWhiteSpace($version)) { $version = '2.9.0' }
+if ([string]::IsNullOrWhiteSpace($version)) { $version = '2.9.1' }
 
 Write-Host "=== LC2 Mod Manager v$version Release Builder ===" -ForegroundColor Cyan
 

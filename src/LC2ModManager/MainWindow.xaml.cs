@@ -553,10 +553,23 @@ public partial class MainWindow : Window
 
         // Settings view
         SettingsHeaderTitle.Text = LocalizationService.T("设置", "Settings");
+        SettingsTabGeneral.Content = LocalizationService.T("常规与启动", "General");
+        SettingsTabGame.Content = LocalizationService.T("游戏与框架", "Game & BepInEx");
+        SettingsTabDownloads.Content = LocalizationService.T("下载与协议", "Downloads");
+        SettingsTabData.Content = LocalizationService.T("存档与数据", "Saves & Data");
+        SettingsTabAbout.Content = LocalizationService.T("关于", "About");
         SettingsLanguageTitle.Text = LocalizationService.T("界面与内容语言 / Language", "Language / 界面与内容语言");
         SettingsLanguageDesc.Text = LocalizationService.T(
             "切换整个软件界面语言，并自动同步控制模组简介与 Config 配置说明的中文汉化。",
             "Switch the entire app UI language and toggle automatic Chinese descriptions for mods & configs.");
+        SettingsLaunchModeTitle.Text = LocalizationService.T("启动方式", "Launch Method");
+        SettingsVanillaTitle.Text = LocalizationService.T("原版启动选项", "Vanilla Launch Options");
+        SettingsProtocolTitle.Text = LocalizationService.T("协议关联（nxm:// & lc2mm://）", "Protocol Links (nxm:// & lc2mm://)");
+        SettingsProtocolDesc.Text = LocalizationService.T(
+            "均为纯本机当前用户注册表项（HKCU），无需管理员权限，也不依赖任何第三方服务器。",
+            "Pure local current-user (HKCU) protocol handlers — no admin rights or external server required.");
+        SettingsOpenGitHubRepoBtn.Content = LocalizationService.T("打开 GitHub 仓库", "Open GitHub Repo");
+        SettingsOpenAuthorGuideBtn.Content = LocalizationService.T("Mod 作者接入指南", "Mod Author Guide");
         SettingsGameDirTitle.Text = LocalizationService.T("游戏安装目录", "Game Directory");
         SettingsGameDirDesc.Text = LocalizationService.T(
             "必须包含 LostCastle2.exe。管理器直接读写该目录下的 doorstop_config.ini 与 BepInEx 文件夹。",
@@ -1773,9 +1786,80 @@ public partial class MainWindow : Window
 
         dlg.ShowDialog();
         RefreshInstalledView();
+        if (dlg.PendingJumpCard != null)
+        {
+            JumpToModFromCompatibility(dlg.PendingJumpCard);
+            return;
+        }
         SetStatus(report.IsClean
             ? "兼容性检测完成：未发现严重问题或冲突"
             : $"兼容性检测完成：{report.ErrorCount} 严重 · {report.WarningCount} 警告 · {report.InfoCount} 提示");
+    }
+
+    private void JumpToModFromCompatibility(AffectedModMiniCard card)
+    {
+        var fresh = card.MatchedInstalledCard != null
+            ? _installedCards.FirstOrDefault(c => string.Equals(c.KeyId, card.MatchedInstalledCard.KeyId, StringComparison.OrdinalIgnoreCase))
+            : null;
+        fresh ??= _installedCards.FirstOrDefault(c => string.Equals(c.Name, card.Name, StringComparison.OrdinalIgnoreCase));
+        if (fresh == null && card.NexusModId.HasValue)
+            fresh = _installedCards.FirstOrDefault(c => c.NexusModId == card.NexusModId.Value);
+        if (fresh == null && !string.IsNullOrWhiteSpace(card.GitHubRepo))
+            fresh = _installedCards.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.GitHubRepo) && string.Equals(c.GitHubRepo, card.GitHubRepo, StringComparison.OrdinalIgnoreCase));
+
+        if (fresh != null)
+        {
+            NavInstalled.IsChecked = true;
+            if (!string.IsNullOrWhiteSpace(InstalledSearchBox.Text))
+                InstalledSearchBox.Text = string.Empty;
+            if (!fresh.Enabled && InstalledDisabledModeCombo.SelectedIndex == 2)
+                InstalledDisabledModeCombo.SelectedIndex = 0;
+
+            RefreshInstalledView();
+            OpenDetailDrawerForInstalled(fresh);
+
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+            {
+                if (InstalledListControl.ItemContainerGenerator.ContainerFromItem(fresh) is FrameworkElement container)
+                {
+                    container.BringIntoView();
+                }
+            });
+
+            ShowToast(LocalizationService.T($"已跳转定位：{fresh.Name}", $"Located: {fresh.Name}"));
+            return;
+        }
+
+        // Not installed locally -> jump to Online Store and search / open detail drawer
+        NavOnline.IsChecked = true;
+        var cleanName = System.Text.RegularExpressions.Regex.Replace(card.Name, @"\s*\(#\d+\)\s*$", string.Empty).Trim();
+        if (card.NexusModId.HasValue)
+        {
+            var onlineFound = _onlineCatalog.FirstOrDefault(m => m.ModId == card.NexusModId.Value);
+            if (onlineFound != null)
+            {
+                OnlineSearchBox.Text = onlineFound.Name;
+                var onlineCard = _renderedOnlineCards.FirstOrDefault(c => c.CardId == "nx:" + onlineFound.ModId);
+                if (onlineCard != null)
+                {
+                    OpenDetailDrawerForOnline(onlineCard);
+                }
+                else
+                {
+                    _detailOnlineMod = onlineFound;
+                    _detailInstalledMod = null;
+                    _detailData = null;
+                    EnsureDetailDrawerVisible();
+                    PopulateDetailDrawerHeader();
+                    _ = LoadDetailDrawerRemoteAsync(onlineFound.ModId, null, onlineFound.Summary);
+                }
+                ShowToast(LocalizationService.T($"已跳转至在线商店：{onlineFound.Name}", $"Opened Online Store: {onlineFound.Name}"));
+                return;
+            }
+        }
+
+        OnlineSearchBox.Text = cleanName;
+        ShowToast(LocalizationService.T($"已跳转至在线商店：{cleanName}", $"Opened Online Store: {cleanName}"));
     }
 
     private bool HandleCompatibilityQuickAction(CompatibilityIssue issue)
@@ -4018,6 +4102,23 @@ public partial class MainWindow : Window
         _settings.LaunchViaSteam = LaunchSteamRadio.IsChecked == true;
         _settingsService.Save(_settings);
     }
+
+    private void SettingsTab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (SettingsGroupGeneral == null) return;
+        SettingsGroupGeneral.Visibility = SettingsTabGeneral.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SettingsGroupGame.Visibility = SettingsTabGame.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SettingsGroupDownloads.Visibility = SettingsTabDownloads.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SettingsGroupData.Visibility = SettingsTabData.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SettingsGroupAbout.Visibility = SettingsTabAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SettingsScrollViewer?.ScrollToTop();
+    }
+
+    private void OpenGitHubRepo_Click(object sender, RoutedEventArgs e) =>
+        OpenUrl("https://github.com/wilfredsanders23-ops/LC2ModManager");
+
+    private void OpenAuthorGuide_Click(object sender, RoutedEventArgs e) =>
+        OpenUrl("https://github.com/wilfredsanders23-ops/LC2ModManager/blob/main/docs/MOD_AUTHOR_GUIDE.md");
 
     private void OpenStateDir_Click(object sender, RoutedEventArgs e)
     {

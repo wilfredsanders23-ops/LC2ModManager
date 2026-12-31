@@ -9,11 +9,18 @@ namespace LC2ModManager.Dialogs;
 
 public sealed class AffectedModMiniCard
 {
+    public string RawText { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
     public string VersionLabel { get; init; } = string.Empty;
     public Visibility VersionVisibility => string.IsNullOrWhiteSpace(VersionLabel) ? Visibility.Collapsed : Visibility.Visible;
     public string InitialLetter => string.IsNullOrWhiteSpace(Name) ? "M" : Name.Trim()[0].ToString().ToUpperInvariant();
     public ImageSource? ThumbnailSource { get; init; }
+    public InstalledCardItem? MatchedInstalledCard { get; init; }
+    public int? NexusModId { get; init; }
+    public string? GitHubRepo { get; init; }
+    public string JumpToolTip => MatchedInstalledCard != null
+        ? LocalizationService.T("点击跳转至「已安装 Mod」并展开详情", "Click to locate in Installed Mods and open details")
+        : LocalizationService.T("点击跳转至「在线商店」搜索该 Mod", "Click to search this mod in Online Store");
 }
 
 public sealed class CompatibilityIssueViewItem
@@ -68,6 +75,8 @@ public partial class CompatibilityDialog : Window
     private readonly Func<CompatibilityIssue, bool> _quickActionCallback;
     private readonly Func<IReadOnlyList<InstalledCardItem>>? _installedCardsProvider;
 
+    public AffectedModMiniCard? PendingJumpCard { get; private set; }
+
     public CompatibilityDialog(
         CompatibilityReport initialReport,
         Func<CompatibilityReport> recheckCallback,
@@ -87,8 +96,8 @@ public partial class CompatibilityDialog : Window
             "✅ No conflicts or critical compatibility issues found!");
         NoItemsHint.Text = LocalizationService.T("当前没有需要关注的检测项。", "Nothing to report.");
         FooterTipText.Text = LocalizationService.T(
-            "提示：开关模组或切换方案后可点击「重新检测」实时更新结果。",
-            "Tip: Click 'Recheck' after toggling mods or switching profiles.");
+            "提示：点击模组卡片可直接跳转定位；开关模组或切换方案后可点击「重新检测」实时更新结果。",
+            "Tip: Click a mod card to jump to it; click 'Recheck' after toggling mods or switching profiles.");
         RecheckBtn.Content = LocalizationService.T("重新检测", "Recheck");
         CloseBtn.Content = LocalizationService.T("关闭", "Close");
 
@@ -158,22 +167,41 @@ public partial class CompatibilityDialog : Window
                 if (!seenNames.Add(matched.Name)) continue;
                 result.Add(new AffectedModMiniCard
                 {
+                    RawText = cleaned,
                     Name = matched.Name,
                     VersionLabel = matched.VersionLabel,
-                    ThumbnailSource = matched.ThumbnailSource
+                    ThumbnailSource = matched.ThumbnailSource,
+                    MatchedInstalledCard = matched,
+                    NexusModId = matched.NexusModId,
+                    GitHubRepo = matched.GitHubRepo
                 });
             }
             else
             {
                 if (!seenNames.Add(cleaned)) continue;
+                int? parsedModId = null;
+                var idMatch = ModIdSuffixRegex.Match(cleaned);
+                if (idMatch.Success && int.TryParse(idMatch.Groups[1].Value, out int mid))
+                {
+                    parsedModId = mid;
+                }
                 result.Add(new AffectedModMiniCard
                 {
-                    Name = cleaned
+                    RawText = cleaned,
+                    Name = cleaned,
+                    NexusModId = parsedModId
                 });
             }
         }
 
         return result;
+    }
+
+    private void ModMiniCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not AffectedModMiniCard card) return;
+        PendingJumpCard = card;
+        Close();
     }
 
     private void QuickAction_Click(object sender, RoutedEventArgs e)
