@@ -24,10 +24,17 @@ public partial class ShareCodeDialog : Window
         CodeBox.Text = initialText;
         CodeBox.IsReadOnly = isExport;
 
+        SaveFileBtn.Content = LocalizationService.T("保存为 JSON", "Save JSON");
+        LoadFileBtn.Content = LocalizationService.T("从 JSON 读取", "Load JSON");
+        CopyBtn.Content = LocalizationService.T("复制分享码", "Copy Share Code");
+        CopyLinkBtn.Content = LocalizationService.T("复制一键链接", "Copy One-Click Link");
+        CancelBtn.Content = LocalizationService.T("取消", "Cancel");
+
         SaveFileBtn.Visibility = isExport ? Visibility.Visible : Visibility.Collapsed;
         CopyBtn.Visibility = isExport ? Visibility.Visible : Visibility.Collapsed;
+        CopyLinkBtn.Visibility = isExport ? Visibility.Visible : Visibility.Collapsed;
         LoadFileBtn.Visibility = isExport ? Visibility.Collapsed : Visibility.Visible;
-        OkBtn.Content = isExport ? "关闭" : "导入";
+        OkBtn.Content = isExport ? LocalizationService.T("关闭", "Close") : LocalizationService.T("导入", "Import");
     }
 
     private void SaveFile_Click(object sender, RoutedEventArgs e)
@@ -61,7 +68,31 @@ public partial class ShareCodeDialog : Window
     private void Copy_Click(object sender, RoutedEventArgs e)
     {
         Clipboard.SetText(CodeBox.Text);
-        MessageBox.Show("分享码已复制到剪贴板，可以直接发给好友。", "已复制", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(
+            LocalizationService.T("分享码已复制到剪贴板，可以直接发给好友。", "Share code copied to clipboard."),
+            LocalizationService.T("已复制", "Copied"),
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+    }
+
+    private void CopyLink_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var link = Lc2ProtocolService.BuildPresetLink(CodeBox.Text);
+            Clipboard.SetText(link);
+            MessageBox.Show(
+                LocalizationService.T(
+                    "lc2mm:// 一键方案链接已复制到剪贴板！\n\n已注册 lc2mm:// 协议的好友直接点击链接即可导入方案；未注册的好友也可以直接粘贴到「导入方案」框中使用。",
+                    "lc2mm:// one-click preset link copied to clipboard!\n\nFriends with lc2mm:// registered can click it directly to import, or paste it into the Import dialog."),
+                LocalizationService.T("已复制链接", "Link Copied"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e)

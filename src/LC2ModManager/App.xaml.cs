@@ -10,18 +10,20 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        var nxmArg = e.Args.FirstOrDefault(a => a.StartsWith("nxm://", StringComparison.OrdinalIgnoreCase));
-        if (!string.IsNullOrWhiteSpace(nxmArg))
+        var uriArg = e.Args.FirstOrDefault(a =>
+            a.StartsWith("nxm://", StringComparison.OrdinalIgnoreCase) ||
+            a.StartsWith("lc2mm://", StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(uriArg))
         {
             // Forward to already-running instance if present
-            if (NxmProtocolService.TryForwardNxmToRunningInstance(nxmArg))
+            if (NxmProtocolService.TryForwardNxmToRunningInstance(uriArg))
             {
                 Shutdown();
                 return;
             }
         }
 
-        var window = new MainWindow(nxmArg);
+        var window = new MainWindow(uriArg);
         MainWindow = window;
         window.Show();
     }

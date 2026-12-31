@@ -28,9 +28,11 @@ try
     RunTest("DiagnosticsService privacy redaction & AppInfo", () => TestPrivacyRedaction());
     RunTest("ModManifestService lc2mod.json parse, overrides & conflict check", () => TestModManifestAndOverrides(rootTemp));
     RunTest("RegistryService remote registry JSON parsing & cache fallback", () => TestRemoteRegistryParsingAndFallback(rootTemp));
+    RunTest("Lc2ProtocolService & PresetShareService GitHub share round-trip", () => TestLc2ProtocolAndPresetGitHubShare(rootTemp));
+    RunTest("SaveBackupService create, safe restore, pre-restore backup & Zip Slip block", () => TestSaveBackupAndSafeRestore(rootTemp));
 
     Console.WriteLine();
-    Console.WriteLine($"ALL TESTS PASSED ({passed}/19)");
+    Console.WriteLine($"ALL TESTS PASSED ({passed}/21)");
     return 0;
 }
 catch (Exception ex)
@@ -879,6 +881,134 @@ static void TestRemoteRegistryParsingAndFallback(string tempRoot)
         registryUrl: "http://127.0.0.1:1/nonexistent.json").GetAwaiter().GetResult();
     Assert(builtinSrc == "builtin" && builtinList.Count == GitHubModService.BuiltInLc2Repos.Count,
         $"Expected builtin fallback, got source={builtinSrc}");
+}
+
+static void TestLc2ProtocolAndPresetGitHubShare(string tempRoot)
+{
+    var ghAction = Lc2ProtocolService.ParseUrl("lc2mm://install/github/King1309773/LC2ArmorHud");
+    Assert(ghAction != null && ghAction.Kind == Lc2UriActionKind.InstallGitHub && ghAction.GitHubRepo == "King1309773/LC2ArmorHud",
+        "lc2mm GitHub install parse failed");
+
+    var nxAction = Lc2ProtocolService.ParseUrl("lc2mm://install/nexus/33");
+    Assert(nxAction != null && nxAction.Kind == Lc2UriActionKind.InstallNexus && nxAction.NexusModId == 33,
+        "lc2mm Nexus install parse failed");
+
+    var openAction = Lc2ProtocolService.ParseUrl("lc2mm://open");
+    Assert(openAction != null && openAction.Kind == Lc2UriActionKind.Open, "lc2mm open parse failed");
+
+    Assert(Lc2ProtocolService.ParseUrl("http://install/github/a/b") == null, "Non-lc2mm scheme must be rejected");
+    Assert(Lc2ProtocolService.ParseUrl("lc2mm://install/github/../evil") == null, "Path traversal must be rejected");
+    Assert(Lc2ProtocolService.ParseUrl("lc2mm://install/nexus/abc") == null, "Non-numeric modId must be rejected");
+
+    Assert(Lc2ProtocolService.BuildGitHubInstallLink("https://github.com/King1309773/LC2ArmorHud") == "lc2mm://install/github/King1309773/LC2ArmorHud",
+        "BuildGitHubInstallLink failed");
+    Assert(Lc2ProtocolService.BuildNexusInstallLink(42) == "lc2mm://install/nexus/42",
+        "BuildNexusInstallLink failed");
+
+    // Preset export with GitHubRepo -> lc2mm://preset/ -> parse back -> import matching & missing GitHub mod
+    var gameDir = CreateMockGameDir(tempRoot, "MockGame_Lc2Share");
+    var pluginsDir = PluginManagerService.GetPluginsDir(gameDir);
+    Directory.CreateDirectory(pluginsDir);
+    File.WriteAllText(Path.Combine(pluginsDir, "LocalGh.dll"), "LOCAL_GH");
+
+    var settings = new AppSettings
+    {
+        GameDirectory = gameDir,
+        InstalledMods = new List<InstalledModRecord>
+        {
+            new() { Name = "LocalGH", Version = "1.0.0", GitHubRepo = "owner/local-gh", PluginKeys = new() { "LocalGh.dll" } },
+            new() { Name = "RemoteGH", Version = "2.0.0", GitHubRepo = "owner/remote-gh", PluginKeys = new() { "RemoteGh.dll" } }
+        }
+    };
+    var preset = new ModPreset { Name = "联机 GitHub 方案", EnabledPluginKeys = new() { "LocalGh.dll", "RemoteGh.dll" } };
+
+    var shareCode = PresetShareService.ExportToShareCode(preset, settings, gameDir);
+    var link = Lc2ProtocolService.BuildPresetLink(shareCode);
+    Assert(link.StartsWith("lc2mm://preset/", StringComparison.Ordinal), "Preset link prefix mismatch");
+    var b64Part = link["lc2mm://preset/".Length..];
+    Assert(b64Part.All(c => char.IsLetterOrDigit(c) || c == '-' || c == '_'), "Preset link must be URL-safe base64url");
+
+    var parsedAction = Lc2ProtocolService.ParseUrl(link);
+    Assert(parsedAction != null && parsedAction.Kind == Lc2UriActionKind.ImportPreset && parsedAction.ShareCode!.StartsWith("LC2P:"),
+        "Preset link decode failed");
+
+    var payload = PresetShareService.ParseExportOrShareCode(parsedAction!.ShareCode!);
+    Assert(payload.Mods.Any(m => m.GitHubRepo == "owner/local-gh") && payload.Mods.Any(m => m.GitHubRepo == "owner/remote-gh"),
+        "Preset payload must retain GitHubRepo");
+
+    var (imported, missing) = PresetShareService.ImportPayload(payload, settings, gameDir);
+    Assert(imported.EnabledPluginKeys.Contains("LocalGh.dll"), "Tracked GitHub mod should match local plugin");
+    Assert(missing.Count == 1 && missing[0].GitHubRepo == "owner/remote-gh", "Missing GitHub mod should preserve GitHubRepo");
+}
+
+static void TestSaveBackupAndSafeRestore(string tempRoot)
+{
+    var mockLocalLow = Path.Combine(tempRoot, "MockLocalLow", "GameData");
+    var mockSteamRoot = Path.Combine(tempRoot, "MockSteam");
+    var mockSteamRemote = Path.Combine(mockSteamRoot, "userdata", "123456", "2445690", "remote");
+    var backupsDir = Path.Combine(tempRoot, "SaveBackups");
+
+    Directory.CreateDirectory(mockLocalLow);
+    Directory.CreateDirectory(mockSteamRemote);
+
+    var localSave = Path.Combine(mockLocalLow, "SaveData_0");
+    var steamSave = Path.Combine(mockSteamRemote, "SaveData_0");
+    File.WriteAllText(localSave, "ORIGINAL_LOCAL_SAVE");
+    File.WriteAllText(steamSave, "ORIGINAL_STEAM_SAVE");
+
+    var loc = SaveBackupService.DiscoverSaveLocations(null, mockLocalLow, new[] { mockSteamRoot });
+    Assert(loc.HasLocalLow && loc.SteamUserDirs.ContainsKey("123456") && loc.TotalFiles == 2,
+        $"Save discovery mismatch: hasLocal={loc.HasLocalLow}, files={loc.TotalFiles}");
+
+    var backup = SaveBackupService.CreateBackup(backupsDir, null, note: "UnitTest", fileTag: "manual", mockLocalLow, new[] { mockSteamRoot });
+    Assert(File.Exists(backup.ZipPath) && backup.FileCount == 2 && backup.SteamAccountCount == 1,
+        "Backup zip creation mismatch");
+
+    using (var z = ZipFile.OpenRead(backup.ZipPath))
+    {
+        Assert(z.GetEntry("backup_meta.json") != null, "backup_meta.json missing");
+        Assert(z.GetEntry("LocalLow/GameData/SaveData_0") != null, "LocalLow entry missing");
+        Assert(z.GetEntry("SteamCloud/123456/remote/SaveData_0") != null, "SteamCloud entry missing");
+    }
+
+    // Corrupt both saves, then restore safely
+    File.WriteAllText(localSave, "CORRUPTED_LOCAL");
+    File.WriteAllText(steamSave, "CORRUPTED_STEAM");
+
+    var restore = SaveBackupService.RestoreBackup(
+        backup.ZipPath,
+        backupsDir,
+        null,
+        ignoreGameRunningCheck: true,
+        localLowDirOverride: mockLocalLow,
+        steamRootsOverride: new[] { mockSteamRoot });
+
+    Assert(restore.RestoredFileCount == 2 && restore.RestoredLocalLow && restore.RestoredSteamAccounts.Contains("123456"),
+        "Restore result mismatch");
+    Assert(File.ReadAllText(localSave) == "ORIGINAL_LOCAL_SAVE", "Local save not restored");
+    Assert(File.ReadAllText(steamSave) == "ORIGINAL_STEAM_SAVE", "Steam save not restored");
+    Assert(!string.IsNullOrEmpty(restore.SafetyBackupPath) && File.Exists(restore.SafetyBackupPath) &&
+           Path.GetFileName(restore.SafetyBackupPath).Contains("pre_restore"),
+        "Auto pre_restore safety backup missing");
+
+    // Malicious Zip Slip backup must be blocked without writing outside target
+    var evilZip = Path.Combine(tempRoot, "evil_save.zip");
+    using (var z = ZipFile.Open(evilZip, ZipArchiveMode.Create))
+    {
+        AddZipText(z, "LocalLow/GameData/../../evil.txt", "PWNED");
+    }
+    bool blocked = false;
+    try
+    {
+        SaveBackupService.RestoreBackup(evilZip, backupsDir, null, ignoreGameRunningCheck: true, mockLocalLow, new[] { mockSteamRoot });
+    }
+    catch (InvalidOperationException ex) when (ex.Message.Contains("Zip Slip"))
+    {
+        blocked = true;
+    }
+    Assert(blocked, "Malicious save zip must be blocked");
+    Assert(!File.Exists(Path.Combine(tempRoot, "MockLocalLow", "evil.txt")) &&
+           !File.Exists(Path.Combine(tempRoot, "evil.txt")), "Zip Slip must not write outside target");
 }
 
 static void AddZipText(ZipArchive zip, string entryName, string content)

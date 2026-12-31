@@ -91,3 +91,18 @@
   "coopSafe": true
 }
 ```
+
+---
+
+## 三、`lc2mm://` 一键安装与方案分享链接（免费纯本机协议）
+
+用户只需在管理器「设置 → 在线下载与 Nexus Mods 账号」中点击一次 **「注册 `lc2mm://` 协议」**（纯本机 `HKCU` 注册表项，无需管理员权限或域名/服务器），即可直接响应以下链接：
+
+| 场景 | 链接格式 |
+| :--- | :--- |
+| 打开管理器 | `lc2mm://open` |
+| 一键安装 GitHub Mod 最新 Release | `lc2mm://install/github/<owner>/<repo>` |
+| 定位并打开 Nexus Mod 详情抽屉 | `lc2mm://install/nexus/<modId>` |
+| 一键导入联机方案（含 GitHub Mod 自动补装提示） | `lc2mm://preset/<base64url>` |
+
+你也可以在管理器右侧 **Mod 详情抽屉**点击 **「复制链接」**，或在 **「导出方案」**弹窗中点击 **「复制一键链接」**快速生成。

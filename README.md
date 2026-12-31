@@ -1,14 +1,28 @@
 # LC2 Mod Manager
 
+[![Release](https://img.shields.io/github/v/release/wilfredsanders23-ops/LC2ModManager?label=Release&color=4f8cff)](https://github.com/wilfredsanders23-ops/LC2ModManager/releases/latest)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078d4)
+![.NET](https://img.shields.io/badge/.NET-10%20WPF-512bd4)
+[![License](https://img.shields.io/badge/License-Non--Commercial-orange)](LICENSE)
+
 轻量、现代化的 **《失落城堡 2》(Lost Castle 2)** 源码公开（仅限非商用）模组管理器（Windows 10/11 WPF）。
 
 A lightweight, source-available (non-commercial) mod manager for *Lost Castle 2* (Steam AppID `2445690`).
+
+## 界面预览 / Screenshots
+
+| 在线商店（Nexus + GitHub） | 已安装 Mod 管理 |
+| :---: | :---: |
+| ![在线商店](docs/screenshots/store.png) | ![已安装 Mod](docs/screenshots/installed.png) |
+
+![Config 可视化编辑器](docs/screenshots/config.png)
 
 ## 核心功能 / Features
 
 - **组合启动按钮（Mod / 纯净原版）**：一键切换 BepInEx Doorstop 加载模式，匹配路人联机时随时切回纯净原版。
 - **自动检测 Steam 游戏目录**：依次扫描运行目录、Windows 卸载表、Steam 注册表（HKCU/HKLM）、`libraryfolders.vdf`、`appmanifest_2445690.acf` 及常见磁盘目录，无需手动配置路径。
-- **方案切换与 `LC2P:` 分享码**：保存多套启用清单，导出/导入分享码或 JSON 给好友快速同步联机配置。
+- **方案切换、`LC2P:` 分享码与 `lc2mm://` 一键链接**：保存多套启用清单，导出/导入分享码或 JSON 给好友快速同步联机配置；支持注册本机免费的 `lc2mm://` 协议，实现 GitHub Mod 一键拉取安装、Nexus Mod 定位及方案一键导入（含缺失 GitHub Mod 自动补装提示）。
+- **一键游戏存档备份与安全还原**：支持同时备份 `LocalLow` 本地存档与 Steam 云存档目录（`userdata\<id>\2445690`）；还原前自动检测游戏是否运行、阻止路径穿越，并先创建一份 `pre_restore` 安全备份防止误操作。
 - **在线商店（Nexus Mods + GitHub）**：
   - 支持分类胶囊筛选（`界面/HUD`、`玩法/数值`、`联机安全`、`工具/前置`、`外观/材质`）、隐藏外语包/过旧 Mod、`近期热门` 排序与正倒序切换。
   - GitHub 源免登录直下最新 Release；支持远端社区清单 [`registry/mods.json`](registry/mods.json)（无需升级管理器即可同步新上架 Mod）；Nexus 源支持内置 WebView2 登录与监听下载自动安装。

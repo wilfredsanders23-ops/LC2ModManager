@@ -29,7 +29,8 @@ public static class PresetShareService
                 Name = rec.Name,
                 Version = rec.Version,
                 NexusModId = rec.NexusModId,
-                NexusFileId = rec.NexusFileId
+                NexusFileId = rec.NexusFileId,
+                GitHubRepo = string.IsNullOrWhiteSpace(rec.GitHubRepo) ? null : rec.GitHubRepo
             });
             foreach (var k in rec.PluginKeys) coveredKeys.Add(k);
         }
@@ -127,6 +128,20 @@ public static class PresetShareService
             else if (item.NexusModId.HasValue)
             {
                 var tracked = settings.InstalledMods.FirstOrDefault(r => r.NexusModId == item.NexusModId.Value);
+                if (tracked != null && tracked.PluginKeys.Any(k => localKeySet.Contains(k)))
+                {
+                    enabledKeys.AddRange(tracked.PluginKeys.Where(k => localKeySet.Contains(k)));
+                }
+                else
+                {
+                    missing.Add(item);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(item.GitHubRepo))
+            {
+                var tracked = settings.InstalledMods.FirstOrDefault(r =>
+                    !string.IsNullOrWhiteSpace(r.GitHubRepo) &&
+                    string.Equals(r.GitHubRepo, item.GitHubRepo, StringComparison.OrdinalIgnoreCase));
                 if (tracked != null && tracked.PluginKeys.Any(k => localKeySet.Contains(k)))
                 {
                     enabledKeys.AddRange(tracked.PluginKeys.Where(k => localKeySet.Contains(k)));

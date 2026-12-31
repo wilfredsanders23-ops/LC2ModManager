@@ -99,4 +99,5 @@ public sealed class PresetExportModItem
     public string Version { get; set; } = string.Empty;
     public int? NexusModId { get; set; }
     public int? NexusFileId { get; set; }
+    public string? GitHubRepo { get; set; }
 }

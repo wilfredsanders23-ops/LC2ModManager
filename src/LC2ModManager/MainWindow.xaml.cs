@@ -287,7 +287,7 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(null) { }
 
-    public MainWindow(string? initialNxmUrl)
+    public MainWindow(string? initialUri)
     {
         InitializeComponent();
         DarkTitleBarHelper.EnableDarkTitleBar(this);
@@ -320,14 +320,14 @@ public partial class MainWindow : Window
         };
 
         LoadInitialState();
-        NxmProtocolService.StartPipeListener(url => Dispatcher.Invoke(() => _ = HandleNxmUrlAsync(url)), _ipcCts.Token);
+        NxmProtocolService.StartPipeListener(url => Dispatcher.Invoke(() => _ = HandleIncomingUriAsync(url)), _ipcCts.Token);
 
         Loaded += async (_, _) =>
         {
             await RunFullUpdateCheckAsync(isScheduled: false, silent: true);
-            if (!string.IsNullOrWhiteSpace(initialNxmUrl))
+            if (!string.IsNullOrWhiteSpace(initialUri))
             {
-                await HandleNxmUrlAsync(initialNxmUrl);
+                await HandleIncomingUriAsync(initialUri);
             }
         };
     }
@@ -371,6 +371,7 @@ public partial class MainWindow : Window
         ConfigureAutoCheckTimer();
         RestartDownloadWatcher();
         RefreshModCacheStats();
+        RefreshSaveBackupStatus();
         RefreshPresetCombo();
         RefreshStatusBadges();
         RefreshAccountAndNxmBadges();
@@ -449,6 +450,8 @@ public partial class MainWindow : Window
         LaunchModdedBtn.Content = LocalizationService.T("▶  Mod 启动", "▶  Launch Modded");
         LaunchVanillaLabel.Text = LocalizationService.T("▶  纯净原版启动", "▶  Launch Vanilla");
         LaunchVanillaHint.Text = LocalizationService.T("停用模组加载，适合匹配路人联机", "Disable mods for public matchmaking");
+        QuickSaveBackupLabel.Text = LocalizationService.T("💾  一键备份当前存档", "💾  Backup Saves Now");
+        QuickSaveBackupHint.Text = LocalizationService.T("压缩备份本地与 Steam 云存档，防止 Mod 损坏进度", "Archive LocalLow & Steam Cloud saves before modding");
         RogueWarningText.Text = LocalizationService.T(
             "⚠ 检测到根目录存在 winmm.dll，可能来自其他第三方补丁并导致冲突。",
             "⚠ Detected winmm.dll in game root — may conflict with BepInEx.");
@@ -516,6 +519,8 @@ public partial class MainWindow : Window
         DetailTabChangelog.Content = LocalizationService.T("更新日志", "Changelog");
         DetailTabDeps.Content = LocalizationService.T("前置依赖", "Dependencies");
         DetailWebBtnText.Text = LocalizationService.T("打开网页", "Web Page");
+        DetailCopyLinkBtn.Content = LocalizationService.T("复制链接", "Copy Link");
+        DetailCopyLinkBtn.ToolTip = LocalizationService.T("复制 lc2mm:// 一键安装链接", "Copy lc2mm:// one-click install link");
 
         // Config view
         ConfigHeaderTitle.Text = LocalizationService.T("Config 编辑器", "Config Editor");
@@ -590,6 +595,14 @@ public partial class MainWindow : Window
             "Watch Downloads folder to auto-install/update downloaded mod archives");
 
         SettingsCacheTitle.Text = LocalizationService.T("本地下载缓存与诊断工具", "Local Mod Cache & Diagnostics");
+        SettingsSaveBackupTitle.Text = LocalizationService.T("游戏存档备份与还原", "Game Save Backup & Restore");
+        BackupSavesBtn.Content = LocalizationService.T("一键备份存档", "Backup Saves");
+        RestoreSavesBtn.Content = LocalizationService.T("还原存档备份", "Restore Backup");
+        OpenSaveBackupsBtn.Content = LocalizationService.T("打开备份目录", "Open Backups");
+        RegisterLc2ProtoBtn.Content = LocalizationService.T("注册 lc2mm:// 协议", "Register lc2mm://");
+        UnregisterLc2ProtoBtn.Content = LocalizationService.T("取消注册", "Unregister");
+        RefreshSaveBackupStatus();
+        RefreshAccountAndNxmBadges();
         SettingsCacheSwitchTitle.Text = LocalizationService.T("保留已安装 Mod 本地压缩包缓存", "Keep downloaded mod package cache");
         OpenModCacheBtn.Content = LocalizationService.T("打开缓存目录", "Open Cache");
         CleanModCacheBtn.Content = LocalizationService.T("清理缓存（移入回收站）", "Clear Cache (Recycle Bin)");
@@ -767,6 +780,17 @@ public partial class MainWindow : Window
         NxmStatusText.Foreground = registered
             ? (Brush)FindResource("AccentGreenBrush")
             : (Brush)FindResource("TextMutedBrush");
+
+        if (Lc2ProtoStatusText != null)
+        {
+            bool lc2Reg = Lc2ProtocolService.IsRegistered(exePath);
+            Lc2ProtoStatusText.Text = lc2Reg
+                ? LocalizationService.T("lc2mm:// 一键协议：✅ 已注册至本软件", "lc2mm:// protocol: ✅ Registered")
+                : LocalizationService.T("lc2mm:// 一键协议：未注册", "lc2mm:// protocol: Not registered");
+            Lc2ProtoStatusText.Foreground = lc2Reg
+                ? (Brush)FindResource("AccentGreenBrush")
+                : (Brush)FindResource("TextMutedBrush");
+        }
     }
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
@@ -909,42 +933,115 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ImportPreset_Click(object sender, RoutedEventArgs e)
+    private async void ImportPreset_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new ShareCodeDialog(
-            "导入方案",
-            "请粘贴好友分享的 LC2P:... 分享码，或点击「从 JSON 读取」：",
+            LocalizationService.T("导入方案", "Import Profile"),
+            LocalizationService.T(
+                "请粘贴好友分享的 LC2P:... 分享码、lc2mm://preset/... 一键链接，或点击「从 JSON 读取」：",
+                "Paste a friend's LC2P:... share code, lc2mm://preset/... link, or load a JSON file:"),
             isExport: false) { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
         try
         {
-            var payload = PresetShareService.ParseExportOrShareCode(dlg.ResultText);
-            var (preset, missing) = PresetShareService.ImportPayload(payload, _settings, _settings.GameDirectory);
-            _activePreset = preset;
-            _settingsService.Save(_settings);
-
-            if (GameLocator.ValidateGameDirectory(_settings.GameDirectory))
-                PluginManagerService.ApplyPreset(_settings.GameDirectory, preset);
-
-            RefreshPresetCombo();
-            RefreshInstalledView();
-
-            if (missing.Count > 0)
+            var rawInput = dlg.ResultText;
+            if (rawInput.StartsWith("lc2mm://", StringComparison.OrdinalIgnoreCase))
             {
-                var names = string.Join("\n• ", missing.Select(m => m.NexusModId.HasValue ? $"{m.Name} (N网 #{m.NexusModId})" : m.Name));
-                MessageBox.Show($"已导入方案「{preset.Name}」。\n以下 Mod 本机尚未安装，可去「在线商店」补装：\n\n• {names}", "导入完成（有缺失项）", MessageBoxButton.OK, MessageBoxImage.Information);
+                var uriAction = Lc2ProtocolService.ParseUrl(rawInput);
+                if (uriAction?.Kind != Lc2UriActionKind.ImportPreset || string.IsNullOrWhiteSpace(uriAction.ShareCode))
+                {
+                    throw new InvalidOperationException(LocalizationService.T("无法识别此 lc2mm:// 方案链接。", "Invalid lc2mm:// preset link."));
+                }
+                rawInput = uriAction.ShareCode;
             }
-            else
-            {
-                MessageBox.Show($"已成功导入并切换至方案「{preset.Name}」，全部 Mod 均已就绪！", "导入完成", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            SetStatus($"已导入方案：{preset.Name}");
+
+            var payload = PresetShareService.ParseExportOrShareCode(rawInput);
+            await ApplyImportedPresetPayloadAsync(payload);
         }
         catch (Exception ex)
         {
-            ShowError("导入方案失败", ex);
+            ShowError(LocalizationService.T("导入方案失败", "Failed to import profile"), ex);
         }
+    }
+
+    private async Task ApplyImportedPresetPayloadAsync(PresetExportPayload payload)
+    {
+        var (preset, missing) = PresetShareService.ImportPayload(payload, _settings, _settings.GameDirectory);
+        _activePreset = preset;
+        _settingsService.Save(_settings);
+
+        if (GameLocator.ValidateGameDirectory(_settings.GameDirectory))
+            PluginManagerService.ApplyPreset(_settings.GameDirectory, preset);
+
+        RefreshPresetCombo();
+        RefreshInstalledView();
+
+        var missingGitHub = missing.Where(m => !string.IsNullOrWhiteSpace(m.GitHubRepo)).ToList();
+        if (missingGitHub.Count > 0)
+        {
+            var ghNames = string.Join("\n• ", missingGitHub.Select(m => $"{m.Name} ({m.GitHubRepo})"));
+            if (MessageBox.Show(
+                    LocalizationService.T(
+                        $"已导入方案「{preset.Name}」。\n以下 {missingGitHub.Count} 个 GitHub Mod 尚未安装，是否现在免登录自动一键补装并启用？\n\n• {ghNames}",
+                        $"Imported profile '{preset.Name}'.\nInstall {missingGitHub.Count} missing GitHub mod(s) automatically now?\n\n• {ghNames}"),
+                    LocalizationService.T("自动补装 GitHub Mod", "Install Missing GitHub Mods"),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question) == MessageBoxResult.Yes)
+            {
+                var remainingMissing = missing.Where(m => string.IsNullOrWhiteSpace(m.GitHubRepo)).ToList();
+                foreach (var ghItem in missingGitHub)
+                {
+                    await InstallOrUpdateGitHubModAsync(ghItem.GitHubRepo!);
+                    var rec = _settings.InstalledMods.FirstOrDefault(r =>
+                        !string.IsNullOrWhiteSpace(r.GitHubRepo) &&
+                        string.Equals(r.GitHubRepo, ghItem.GitHubRepo, StringComparison.OrdinalIgnoreCase));
+                    if (rec != null)
+                    {
+                        foreach (var k in rec.PluginKeys)
+                        {
+                            if (!preset.EnabledPluginKeys.Contains(k, StringComparer.OrdinalIgnoreCase))
+                                preset.EnabledPluginKeys.Add(k);
+                        }
+                    }
+                    else
+                    {
+                        remainingMissing.Add(ghItem);
+                    }
+                }
+                _settingsService.Save(_settings);
+                if (GameLocator.ValidateGameDirectory(_settings.GameDirectory))
+                    PluginManagerService.ApplyPreset(_settings.GameDirectory, preset);
+                RefreshInstalledView();
+                missing = remainingMissing;
+            }
+        }
+
+        if (missing.Count > 0)
+        {
+            var names = string.Join("\n• ", missing.Select(m =>
+                m.NexusModId.HasValue ? $"{m.Name} (Nexus #{m.NexusModId})" :
+                !string.IsNullOrWhiteSpace(m.GitHubRepo) ? $"{m.Name} ({m.GitHubRepo})" :
+                m.Name));
+            MessageBox.Show(
+                LocalizationService.T(
+                    $"已导入方案「{preset.Name}」。\n以下 Mod 本机尚未安装，可去「在线商店」补装：\n\n• {names}",
+                    $"Imported profile '{preset.Name}'.\nMissing mods (install them from Online Store):\n\n• {names}"),
+                LocalizationService.T("导入完成（有缺失项）", "Import Complete (Missing Mods)"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        else
+        {
+            MessageBox.Show(
+                LocalizationService.T(
+                    $"已成功导入并切换至方案「{preset.Name}」，全部 Mod 均已就绪！",
+                    $"Imported and switched to profile '{preset.Name}'. All mods are ready!"),
+                LocalizationService.T("导入完成", "Import Complete"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        SetStatus(LocalizationService.T($"已导入方案：{preset.Name}", $"Imported profile: {preset.Name}"));
     }
 
     // ==================== LAUNCH ====================
@@ -2451,6 +2548,120 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task HandleIncomingUriAsync(string rawUri)
+    {
+        if (string.IsNullOrWhiteSpace(rawUri)) return;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+
+        if (rawUri.StartsWith("lc2mm://", StringComparison.OrdinalIgnoreCase))
+        {
+            await HandleLc2UriAsync(rawUri);
+        }
+        else if (rawUri.StartsWith("nxm://", StringComparison.OrdinalIgnoreCase))
+        {
+            await HandleNxmUrlAsync(rawUri);
+        }
+    }
+
+    private async Task HandleLc2UriAsync(string rawUrl)
+    {
+        var action = Lc2ProtocolService.ParseUrl(rawUrl);
+        if (action == null)
+        {
+            ShowToast(LocalizationService.T("无法识别的 lc2mm:// 链接", "Unrecognized lc2mm:// link"), isWarning: true);
+            return;
+        }
+
+        switch (action.Kind)
+        {
+            case Lc2UriActionKind.Open:
+                ShowToast(LocalizationService.T("LC2 Mod Manager 已就绪", "LC2 Mod Manager is ready"));
+                break;
+
+            case Lc2UriActionKind.InstallGitHub when !string.IsNullOrWhiteSpace(action.GitHubRepo):
+                if (MessageBox.Show(
+                        LocalizationService.T(
+                            $"收到外部一键安装链接：\n\n确定从 GitHub 安装「{action.GitHubRepo}」最新版本吗？",
+                            $"External install link received:\n\nInstall the latest release from GitHub repository '{action.GitHubRepo}'?"),
+                        LocalizationService.T("一键安装 GitHub Mod", "One-Click GitHub Install"),
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Question) == MessageBoxResult.Yes)
+                {
+                    await InstallOrUpdateGitHubModAsync(action.GitHubRepo);
+                }
+                break;
+
+            case Lc2UriActionKind.InstallNexus when action.NexusModId.HasValue:
+            {
+                NavOnline.IsChecked = true;
+                if (_onlineCatalog.Count == 0)
+                {
+                    try
+                    {
+                        SetStatus(LocalizationService.T("正在拉取在线商店列表…", "Fetching online store catalog..."));
+                        _onlineCatalog = await NexusModsService.FetchCatalogAsync();
+                        OnlineBadgeText.Text = (_onlineCatalog.Count + _gitHubCatalog.Count).ToString();
+                        RenderOnlineList();
+                    }
+                    catch { }
+                }
+
+                var found = _onlineCatalog.FirstOrDefault(m => m.ModId == action.NexusModId.Value);
+                if (found != null)
+                {
+                    var card = _renderedOnlineCards.FirstOrDefault(c => c.CardId == "nx:" + found.ModId);
+                    if (card != null)
+                    {
+                        OpenDetailDrawerForOnline(card);
+                    }
+                    else
+                    {
+                        _detailOnlineMod = found;
+                        _detailInstalledMod = null;
+                        _detailData = null;
+                        EnsureDetailDrawerVisible();
+                        PopulateDetailDrawerHeader();
+                        _ = LoadDetailDrawerRemoteAsync(found.ModId, null, found.Summary);
+                    }
+                    ShowToast(LocalizationService.T($"已定位 Nexus #{found.ModId}：{found.Name}", $"Opened Nexus #{found.ModId}: {found.Name}"));
+                }
+                else if (MessageBox.Show(
+                             LocalizationService.T(
+                                 $"在线列表暂未收录 Nexus Mod #{action.NexusModId.Value}，是否在浏览器中打开页面？",
+                                 $"Nexus Mod #{action.NexusModId.Value} was not found in the catalog. Open its web page?"),
+                             "lc2mm://",
+                             MessageBoxButton.YesNo,
+                             MessageBoxImage.Information) == MessageBoxResult.Yes)
+                {
+                    OpenUrl(NexusModsService.GetModPageUrl(action.NexusModId.Value));
+                }
+                break;
+            }
+
+            case Lc2UriActionKind.ImportPreset when !string.IsNullOrWhiteSpace(action.ShareCode):
+                try
+                {
+                    var payload = PresetShareService.ParseExportOrShareCode(action.ShareCode);
+                    if (MessageBox.Show(
+                            LocalizationService.T(
+                                $"收到外部一键方案链接：\n\n方案名称：{payload.PresetName}\n包含 Mod 数：{payload.Mods.Count}\n\n确定导入并切换至该方案吗？",
+                                $"External profile link received:\n\nName: {payload.PresetName}\nMods: {payload.Mods.Count}\n\nImport and switch to this profile?"),
+                            LocalizationService.T("导入方案", "Import Profile"),
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    {
+                        await ApplyImportedPresetPayloadAsync(payload);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ShowError(LocalizationService.T("解析方案链接失败", "Failed to parse preset link"), ex);
+                }
+                break;
+        }
+    }
+
     private async Task HandleNxmUrlAsync(string nxmUrl)
     {
         var link = NxmProtocolService.ParseNxmUrl(nxmUrl);
@@ -3647,6 +3858,153 @@ public partial class MainWindow : Window
         SetStatus("已取消注册 nxm:// 协议");
     }
 
+    private void RegisterLc2Protocol_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var exe = Environment.ProcessPath ?? throw new InvalidOperationException("无法获取当前程序路径。");
+            Lc2ProtocolService.RegisterProtocol(exe);
+            RefreshAccountAndNxmBadges();
+            ShowToast(LocalizationService.T("已注册 lc2mm:// 一键协议", "Registered lc2mm:// protocol"));
+            SetStatus(LocalizationService.T("已注册 lc2mm:// 协议至 LC2ModManager", "Registered lc2mm:// protocol"));
+        }
+        catch (Exception ex) { ShowError(LocalizationService.T("注册 lc2mm:// 失败", "Failed to register lc2mm://"), ex); }
+    }
+
+    private void UnregisterLc2Protocol_Click(object sender, RoutedEventArgs e)
+    {
+        Lc2ProtocolService.UnregisterProtocol();
+        RefreshAccountAndNxmBadges();
+        SetStatus(LocalizationService.T("已取消注册 lc2mm:// 协议", "Unregistered lc2mm:// protocol"));
+    }
+
+    // ==================== SAVE BACKUP & SAFE RESTORE (v2.9) ====================
+
+    private void RefreshSaveBackupStatus()
+    {
+        if (SaveBackupStatusText == null) return;
+        try
+        {
+            var loc = SaveBackupService.DiscoverSaveLocations(_settings?.GameDirectory);
+            var backups = SaveBackupService.ListBackups(_paths.SaveBackupsDir);
+            var latest = backups.FirstOrDefault();
+
+            if (loc.TotalFiles == 0)
+            {
+                SaveBackupStatusText.Text = LocalizationService.T(
+                    $"暂未检测到本机存档（LocalLow / Steam userdata\\2445690）  ·  已有备份：{backups.Count} 份",
+                    $"No saves detected yet  ·  Backups: {backups.Count}");
+                return;
+            }
+
+            var latestPart = latest != null
+                ? LocalizationService.T(
+                    $"最近备份：{latest.CreatedAt:yyyy-MM-dd HH:mm}（共 {backups.Count} 份）",
+                    $"Latest: {latest.CreatedAt:yyyy-MM-dd HH:mm} ({backups.Count} total)")
+                : LocalizationService.T("尚未创建备份", "No backups yet");
+
+            SaveBackupStatusText.Text = LocalizationService.T(
+                $"已检测存档：{loc.TotalFiles} 个文件（{ModCacheService.FormatBytes(loc.TotalBytes)}，含 {loc.SteamUserDirs.Count} 个 Steam 账号）  ·  {latestPart}",
+                $"Detected saves: {loc.TotalFiles} files ({ModCacheService.FormatBytes(loc.TotalBytes)}, {loc.SteamUserDirs.Count} Steam account(s))  ·  {latestPart}");
+        }
+        catch
+        {
+            SaveBackupStatusText.Text = LocalizationService.T("检测存档状态失败", "Failed to inspect save folders");
+        }
+    }
+
+    private async void BackupSaves_Click(object sender, RoutedEventArgs e)
+    {
+        LaunchModePopup.IsOpen = false;
+        try
+        {
+            SetStatus(LocalizationService.T("正在备份《失落城堡 2》存档…", "Backing up Lost Castle 2 saves..."));
+            var gameDir = _settings.GameDirectory;
+            var backupsDir = _paths.SaveBackupsDir;
+            var result = await Task.Run(() => SaveBackupService.CreateBackup(backupsDir, gameDir));
+            RefreshSaveBackupStatus();
+            var name = Path.GetFileName(result.ZipPath);
+            ShowToast(LocalizationService.T(
+                $"存档已备份：{result.FileCount} 个文件（{ModCacheService.FormatBytes(result.ZipSizeBytes)}）",
+                $"Saves backed up: {result.FileCount} files ({ModCacheService.FormatBytes(result.ZipSizeBytes)})"));
+            SetStatus(LocalizationService.T($"已保存备份：{name}", $"Saved backup: {name}"));
+        }
+        catch (Exception ex)
+        {
+            ShowError(LocalizationService.T("备份存档失败", "Failed to backup saves"), ex);
+        }
+    }
+
+    private async void RestoreSaves_Click(object sender, RoutedEventArgs e)
+    {
+        if (GameLocator.IsGameRunning())
+        {
+            MessageBox.Show(
+                LocalizationService.T(
+                    "检测到《失落城堡 2》正在运行，请先关闭游戏再还原存档！",
+                    "Lost Castle 2 is running. Please close the game before restoring saves."),
+                LocalizationService.T("无法还原", "Cannot Restore"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        _paths.EnsureBaseDirectories();
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = LocalizationService.T("选择要还原的存档备份 (.zip)", "Select a Save Backup (.zip)"),
+            Filter = "LC2 Save Backup (*.zip)|*.zip",
+            InitialDirectory = _paths.SaveBackupsDir
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        var zipName = Path.GetFileName(dlg.FileName);
+        if (MessageBox.Show(
+                LocalizationService.T(
+                    $"确定从以下备份还原存档吗？\n\n{zipName}\n\n• 还原前会自动先为当前存档生成一份 pre_restore 安全备份，可随时反悔。\n• 若启用了 Steam 云存档，下次启动时如提示云冲突，请选择「使用本地文件」。",
+                    $"Restore saves from:\n\n{zipName}\n\n• A safety backup (pre_restore) of your current saves will be created automatically first.\n• If Steam Cloud shows a conflict on next launch, choose Local Files."),
+                LocalizationService.T("确认还原存档", "Confirm Save Restore"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            SetStatus(LocalizationService.T("正在还原存档（自动创建安全备份中）…", "Restoring saves (creating safety backup)..."));
+            var gameDir = _settings.GameDirectory;
+            var backupsDir = _paths.SaveBackupsDir;
+            var result = await Task.Run(() => SaveBackupService.RestoreBackup(dlg.FileName, backupsDir, gameDir));
+            RefreshSaveBackupStatus();
+
+            var safetyNote = !string.IsNullOrEmpty(result.SafetyBackupPath)
+                ? LocalizationService.T(
+                    $"\n\n还原前安全备份：{Path.GetFileName(result.SafetyBackupPath)}",
+                    $"\n\nSafety backup: {Path.GetFileName(result.SafetyBackupPath)}")
+                : string.Empty;
+
+            MessageBox.Show(
+                LocalizationService.T(
+                    $"已成功还原 {result.RestoredFileCount} 个存档文件！{safetyNote}\n\n提示：下次启动游戏时若 Steam 提示云存档冲突，请选择「本地存档」。",
+                    $"Restored {result.RestoredFileCount} save file(s)!{safetyNote}\n\nTip: If Steam Cloud prompts a conflict on next launch, select Local Files."),
+                LocalizationService.T("还原完成", "Restore Complete"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            SetStatus(LocalizationService.T($"已还原存档：{zipName}", $"Restored saves: {zipName}"));
+        }
+        catch (Exception ex)
+        {
+            ShowError(LocalizationService.T("还原存档失败", "Failed to restore saves"), ex);
+        }
+    }
+
+    private void OpenSaveBackups_Click(object sender, RoutedEventArgs e)
+    {
+        _paths.EnsureBaseDirectories();
+        OpenFolder(_paths.SaveBackupsDir);
+    }
+
     private void DisableWinHttpCheckBox_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressSettingsEvents) return;
@@ -3865,6 +4223,7 @@ public partial class MainWindow : Window
             DetailWebBtn.Visibility = (_detailInstalledMod.NexusModId.HasValue || !string.IsNullOrWhiteSpace(_detailInstalledMod.GitHubRepo))
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+            DetailCopyLinkBtn.Visibility = DetailWebBtn.Visibility;
         }
         else if (_detailOnlineMod != null)
         {
@@ -3884,6 +4243,9 @@ public partial class MainWindow : Window
             DetailPrimaryBtn.Content = onlineCard?.ActionText ?? (_detailOnlineMod.IsGitHub ? LocalizationService.T("直链安装", "Install") : LocalizationService.T("安装", "Install"));
             DetailPrimaryBtn.IsEnabled = onlineCard?.ActionEnabled ?? true;
             DetailWebBtn.Visibility = Visibility.Visible;
+            DetailCopyLinkBtn.Visibility = (_detailOnlineMod.IsGitHub || _detailOnlineMod.ModId > 0)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         DetailTitleText.Text = name;
@@ -4208,6 +4570,29 @@ public partial class MainWindow : Window
         else if (modId.HasValue)
         {
             OpenUrl(NexusModsService.GetModPageUrl(modId.Value));
+        }
+    }
+
+    private void DetailCopyLink_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            int? modId = _detailInstalledMod?.NexusModId ?? (_detailOnlineMod != null && !_detailOnlineMod.IsGitHub ? _detailOnlineMod.ModId : null);
+            string? ghRepo = !string.IsNullOrWhiteSpace(_detailInstalledMod?.GitHubRepo)
+                ? _detailInstalledMod!.GitHubRepo
+                : (_detailOnlineMod?.IsGitHub == true ? _detailOnlineMod.GitHubRepo : null);
+
+            string? link = !string.IsNullOrWhiteSpace(ghRepo)
+                ? Lc2ProtocolService.BuildGitHubInstallLink(ghRepo)
+                : (modId.HasValue && modId.Value > 0 ? Lc2ProtocolService.BuildNexusInstallLink(modId.Value) : null);
+
+            if (string.IsNullOrWhiteSpace(link)) return;
+            Clipboard.SetText(link);
+            ShowToast(LocalizationService.T($"已复制一键安装链接：{link}", $"Copied one-click link: {link}"));
+        }
+        catch (Exception ex)
+        {
+            ShowError(LocalizationService.T("复制链接失败", "Failed to copy link"), ex);
         }
     }
 

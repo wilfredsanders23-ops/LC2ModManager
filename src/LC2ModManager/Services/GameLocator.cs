@@ -171,6 +171,70 @@ public static class GameLocator
         return null;
     }
 
+    public static List<string> DiscoverSteamRoots(string? gameDir = null)
+    {
+        var steamRoots = new List<string>();
+        void AddSteamRoot(string? p)
+        {
+            if (string.IsNullOrWhiteSpace(p)) return;
+            var norm = p.Replace('/', Path.DirectorySeparatorChar).Trim().TrimEnd(Path.DirectorySeparatorChar);
+            if (string.IsNullOrWhiteSpace(norm)) return;
+            if (!steamRoots.Contains(norm, StringComparer.OrdinalIgnoreCase))
+            {
+                steamRoots.Add(norm);
+            }
+        }
+
+        // 1. Walk up from gameDir looking for a steamapps/.. root that contains userdata
+        if (!string.IsNullOrWhiteSpace(gameDir))
+        {
+            try
+            {
+                var current = new DirectoryInfo(gameDir);
+                for (int i = 0; i < 4 && current != null; i++)
+                {
+                    if (current.Name.Equals("steamapps", StringComparison.OrdinalIgnoreCase) && current.Parent != null)
+                    {
+                        var candidate = current.Parent.FullName;
+                        if (Directory.Exists(Path.Combine(candidate, "userdata")))
+                        {
+                            AddSteamRoot(candidate);
+                        }
+                        break;
+                    }
+                    current = current.Parent;
+                }
+            }
+            catch { }
+        }
+
+        // 2. HKCU SteamPath / SteamExe
+        try
+        {
+            using var hkcu = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+            AddSteamRoot(hkcu?.GetValue("SteamPath") as string);
+            var steamExe = hkcu?.GetValue("SteamExe") as string;
+            if (!string.IsNullOrWhiteSpace(steamExe))
+            {
+                AddSteamRoot(Path.GetDirectoryName(steamExe.Replace('/', Path.DirectorySeparatorChar)));
+            }
+        }
+        catch { }
+
+        // 3. HKLM 32/64 InstallPath
+        foreach (var sub in new[] { @"SOFTWARE\WOW6432Node\Valve\Steam", @"SOFTWARE\Valve\Steam" })
+        {
+            try
+            {
+                using var hklm = Registry.LocalMachine.OpenSubKey(sub);
+                AddSteamRoot(hklm?.GetValue("InstallPath") as string);
+            }
+            catch { }
+        }
+
+        return steamRoots.Where(Directory.Exists).ToList();
+    }
+
     public static string DetectGameDirectory()
     {
         // Stage 1: Ancestor scan (when placed inside or next to the game folder)
@@ -215,39 +279,7 @@ public static class GameLocator
         }
 
         // Stage 3: Steam installation roots from Windows Registry (HKCU + HKLM 32/64)
-        var steamRoots = new List<string>();
-        void AddSteamRoot(string? p)
-        {
-            if (string.IsNullOrWhiteSpace(p)) return;
-            var norm = p.Replace('/', Path.DirectorySeparatorChar).Trim();
-            if (!steamRoots.Contains(norm, StringComparer.OrdinalIgnoreCase))
-            {
-                steamRoots.Add(norm);
-            }
-        }
-
-        try
-        {
-            using var hkcu = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-            AddSteamRoot(hkcu?.GetValue("SteamPath") as string);
-            var steamExe = hkcu?.GetValue("SteamExe") as string;
-            if (!string.IsNullOrWhiteSpace(steamExe))
-            {
-                AddSteamRoot(Path.GetDirectoryName(steamExe.Replace('/', Path.DirectorySeparatorChar)));
-            }
-        }
-        catch { }
-
-        foreach (var sub in new[] { @"SOFTWARE\WOW6432Node\Valve\Steam", @"SOFTWARE\Valve\Steam" })
-        {
-            try
-            {
-                using var hklm = Registry.LocalMachine.OpenSubKey(sub);
-                AddSteamRoot(hklm?.GetValue("InstallPath") as string);
-            }
-            catch { }
-        }
-
+        var steamRoots = DiscoverSteamRoots();
         foreach (var root in steamRoots)
         {
             var found = FindGameInSteamRoot(root);
