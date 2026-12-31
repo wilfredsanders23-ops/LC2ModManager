@@ -609,13 +609,29 @@ public partial class MainWindow : Window
         // Refresh localized GitHub summaries
         foreach (var gh in _gitHubCatalog)
         {
-            var curated = GitHubModService.BuiltInLc2Repos.FirstOrDefault(b =>
+            var curated = GitHubModService.CurrentCuratedRepos.FirstOrDefault(b =>
                 string.Equals(b.RepoSlug, gh.GitHubRepo, StringComparison.OrdinalIgnoreCase));
+            if (gh.Manifest != null)
+            {
+                var mName = gh.Manifest.GetDisplayName(!LocalizationService.IsEnglish);
+                var mSum = gh.Manifest.GetDisplaySummary(!LocalizationService.IsEnglish);
+                if (!string.IsNullOrWhiteSpace(mName)) gh.Name = mName;
+                if (!string.IsNullOrWhiteSpace(mSum)) gh.Summary = mSum;
+            }
             if (curated != null)
             {
-                gh.Summary = LocalizationService.IsEnglish && !string.IsNullOrWhiteSpace(curated.EnglishSummary)
-                    ? curated.EnglishSummary
-                    : curated.ChineseSummary;
+                if (gh.Manifest == null || string.IsNullOrWhiteSpace(gh.Manifest.GetDisplaySummary(!LocalizationService.IsEnglish)))
+                {
+                    gh.Summary = LocalizationService.IsEnglish && !string.IsNullOrWhiteSpace(curated.EnglishSummary)
+                        ? curated.EnglishSummary
+                        : curated.ChineseSummary;
+                }
+                if (gh.Manifest == null || string.IsNullOrWhiteSpace(gh.Manifest.GetDisplayName(!LocalizationService.IsEnglish)))
+                {
+                    gh.Name = LocalizationService.IsEnglish && !string.IsNullOrWhiteSpace(curated.EnglishName)
+                        ? curated.EnglishName!
+                        : curated.DisplayName;
+                }
             }
         }
     }
@@ -1422,7 +1438,7 @@ public partial class MainWindow : Window
             _gitHubLatestCache[normalizedSlug] = rel;
 
             // Remember custom repos so they remain as cards in Online Store
-            bool isBuiltIn = GitHubModService.BuiltInLc2Repos.Any(b =>
+            bool isBuiltIn = GitHubModService.CurrentCuratedRepos.Any(b =>
                 string.Equals(b.RepoSlug, normalizedSlug, StringComparison.OrdinalIgnoreCase));
             if (!isBuiltIn && !_settings.CustomGitHubRepos.Any(r =>
                 string.Equals(r, normalizedSlug, StringComparison.OrdinalIgnoreCase)))
@@ -1431,7 +1447,7 @@ public partial class MainWindow : Window
                 _settingsService.Save(_settings);
             }
 
-            var curated = GitHubModService.BuiltInLc2Repos.FirstOrDefault(b =>
+            var curated = GitHubModService.CurrentCuratedRepos.FirstOrDefault(b =>
                 string.Equals(b.RepoSlug, normalizedSlug, StringComparison.OrdinalIgnoreCase));
             var onlineInfo = GitHubModService.ToOnlineModInfo(normalizedSlug, rel, curated);
             int existingIdx = _gitHubCatalog.FindIndex(g =>
@@ -1894,7 +1910,7 @@ public partial class MainWindow : Window
         foreach (var gh in _gitHubCatalog)
         {
             if (!string.IsNullOrWhiteSpace(gh.PictureUrl)) continue;
-            var curated = GitHubModService.BuiltInLc2Repos.FirstOrDefault(b =>
+            var curated = GitHubModService.CurrentCuratedRepos.FirstOrDefault(b =>
                 string.Equals(b.RepoSlug, gh.GitHubRepo, StringComparison.OrdinalIgnoreCase));
             if (curated?.LinkedNexusModId is int linkedId &&
                 nexusMap.TryGetValue(linkedId, out var nx) &&
@@ -1921,7 +1937,7 @@ public partial class MainWindow : Window
                     .Select(r => r.GitHubRepo))
                 .ToList();
 
-            var ghItems = await GitHubModService.FetchCatalogAsync(extraRepos, _ipcCts.Token);
+            var ghItems = await GitHubModService.FetchCatalogAsync(extraRepos, _paths.RegistryCachePath, _ipcCts.Token);
             _gitHubCatalog = ghItems;
             ApplyLinkedNexusCoversToGitHub();
             _lastGitHubCatalogFetchUtc = DateTime.UtcNow;
@@ -2851,6 +2867,9 @@ public partial class MainWindow : Window
             CfgEmptyHint.Visibility = Visibility.Visible;
             return;
         }
+
+        var installedManifests = ModManifestService.ScanInstalledManifests(_settings.GameDirectory, _settings.InstalledMods);
+        CfgTranslationService.LoadManifestOverrides(installedManifests);
 
         _cfgDocuments = Directory.EnumerateFiles(cfgDir, "*.cfg", SearchOption.AllDirectories)
             .Select(p => { try { return CfgParser.Parse(p); } catch { return null; } })

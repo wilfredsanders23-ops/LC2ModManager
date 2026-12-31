@@ -8,6 +8,7 @@ public sealed class AppPaths
     public string TranslationsCacheFile { get; }
     public string WebView2DataDir { get; }
     public string ModCacheDir { get; }
+    public string RegistryCachePath { get; }
 
     public AppPaths(string? rootDirOverride = null)
     {
@@ -20,6 +21,7 @@ public sealed class AppPaths
         TranslationsCacheFile = Path.Combine(RootDir, "translations.json");
         WebView2DataDir = Path.Combine(RootDir, "webview2_profile");
         ModCacheDir = Path.Combine(RootDir, "mod_cache");
+        RegistryCachePath = Path.Combine(RootDir, "registry_cache.json");
     }
 
     public void EnsureBaseDirectories()

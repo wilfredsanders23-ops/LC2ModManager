@@ -21,4 +21,7 @@ public sealed class InstalledModRecord
 
     /// <summary>All files relative to BepInEx/ owned by this mod (excludes config/*.cfg).</summary>
     public List<string> ManagedFiles { get; set; } = new();
+
+    /// <summary>Optional declarative manifest parsed from lc2mod.json inside the package.</summary>
+    public Lc2ModManifest? Manifest { get; set; }
 }

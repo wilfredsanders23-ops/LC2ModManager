@@ -26,9 +26,11 @@ try
     RunTest("Friendly config titles & DiagnosticsService report", () => TestFriendlyCfgAndDiagnostics(rootTemp));
     RunTest("GameLocator VDF/ACF parsing & Steam library auto-detection", () => TestGameLocatorSteamDetection(rootTemp));
     RunTest("DiagnosticsService privacy redaction & AppInfo", () => TestPrivacyRedaction());
+    RunTest("ModManifestService lc2mod.json parse, overrides & conflict check", () => TestModManifestAndOverrides(rootTemp));
+    RunTest("RegistryService remote registry JSON parsing & cache fallback", () => TestRemoteRegistryParsingAndFallback(rootTemp));
 
     Console.WriteLine();
-    Console.WriteLine($"ALL TESTS PASSED ({passed}/17)");
+    Console.WriteLine($"ALL TESTS PASSED ({passed}/19)");
     return 0;
 }
 catch (Exception ex)
@@ -359,8 +361,9 @@ static void TestGitHubModService(string tempRoot)
     Assert(rel != null && rel.TagName == "v1.2.0" && rel.AssetName == "LC2ArmorHud.zip" && rel.AssetSize == 8000, "GitHub release parse / .zip + download_count priority failed");
     Assert(rel!.Author == "King1309773" && string.IsNullOrEmpty(rel.AvatarUrl) && rel.TotalDownloads == 86, "GitHub author/downloads parse failed (should NOT store identicon avatar)");
 
-    Assert(GitHubModService.BuiltInLc2Repos.Count == 5, "Expected 5 curated built-in LC2 GitHub repos");
-    var onlineItem = GitHubModService.ToOnlineModInfo("King1309773/LC2ArmorHud", rel, GitHubModService.BuiltInLc2Repos.Last());
+    Assert(GitHubModService.BuiltInLc2Repos.Count >= 6, "Expected >= 6 curated built-in LC2 GitHub repos");
+    var armorCurated = GitHubModService.BuiltInLc2Repos.First(r => r.RepoSlug == "King1309773/LC2ArmorHud");
+    var onlineItem = GitHubModService.ToOnlineModInfo("King1309773/LC2ArmorHud", rel, armorCurated);
     Assert(onlineItem.IsGitHub && onlineItem.GitHubRepo == "King1309773/LC2ArmorHud" && onlineItem.Downloads == 86 && string.IsNullOrEmpty(onlineItem.PictureUrl), "ToOnlineModInfo mapping failed");
     Assert(new AppSettings().CustomGitHubRepos != null && new AppSettings().CustomGitHubRepos.Count == 0, "CustomGitHubRepos default mismatch");
 
@@ -663,7 +666,7 @@ static void TestFriendlyCfgAndDiagnostics(string tempRoot)
 
     var gameDir = CreateMockGameDir(tempRoot, "MockGame_Diag");
     var report = DiagnosticsService.BuildDiagnosticReport(gameDir, new AppSettings { GameDirectory = gameDir });
-    Assert(report.Contains("v2.7.1") && report.Contains("有效") && report.Contains("已启用插件"), "Diagnostic report content incomplete");
+    Assert(report.Contains(AppInfo.ShortVersion) && report.Contains("有效") && report.Contains("已启用插件"), "Diagnostic report content incomplete");
 }
 
 static void TestGameLocatorSteamDetection(string tempRoot)
@@ -729,6 +732,153 @@ static void TestPrivacyRedaction()
     Assert(!redacted.Contains("Alice", StringComparison.OrdinalIgnoreCase), $"Username leaked after redaction: {redacted}");
     Assert(redacted.Contains(@"C:\Users\<User>") && redacted.Contains("C:/Users/<User>"), $"Redaction placeholders missing: {redacted}");
     Assert(AppInfo.UserAgent == $"LC2ModManager/{AppInfo.Version}", "AppInfo.UserAgent mismatch");
+}
+
+static void TestModManifestAndOverrides(string tempRoot)
+{
+    var sampleJson = """
+        {
+          // supports JSONC comments and trailing commas
+          "schema": 1,
+          "id": "author.SampleHud",
+          "name": "Sample HUD",
+          "name_zh": "示例 HUD 面板",
+          "author": "TestAuthor",
+          "version": "1.2.3",
+          "summary": "English sample summary",
+          "summary_zh": "中文示例简介",
+          "categories": ["hud", "coop-safe"],
+          "coopSafe": true,
+          "cover": "assets/preview.png",
+          "configFile": "author.samplehud.cfg",
+          "dependencies": ["BepInEx>=6.0.0-be.794", "github:baixiaoxiao831/LC2-ModSettings", "nexus:28"],
+          "conflicts": ["author.ConflictingMod"],
+          "configSections": { "SampleSec": "示例分区" },
+          "configLabels": {
+            "SampleSec.EnableBar": {
+              "zh": "开启示例条",
+              "en": "Enable Sample Bar",
+              "desc_zh": "作者提供的中文说明",
+              "desc_en": "Author English description",
+            },
+          },
+        }
+        """;
+
+    var parsed = ModManifestService.TryParseJson(sampleJson);
+    Assert(parsed != null, "Manifest JSON should parse");
+    Assert(parsed!.GetDisplayName(true) == "示例 HUD 面板", "Chinese display name mismatch");
+    Assert(parsed.GetDisplayName(false) == "Sample HUD", "English display name mismatch");
+    Assert(parsed.CoopSafe == true, "CoopSafe mismatch");
+
+    // Cover URL resolution & security checks
+    Assert(ModManifestService.ResolveCoverUrl("assets/preview.png", "owner/repo", "main")
+        == "https://raw.githubusercontent.com/owner/repo/main/assets/preview.png", "Relative cover URL mismatch");
+    Assert(ModManifestService.ResolveCoverUrl("../secret.png", "owner/repo", "main") == null, "Path traversal cover must be rejected");
+    Assert(ModManifestService.ResolveCoverUrl("https://avatars.githubusercontent.com/u/123", "owner/repo", "main") == null, "GitHub avatar cover must be rejected");
+
+    // Reference token parser
+    var (k1, v1, mv1) = ModManifestService.ParseReferenceToken("BepInEx>=6.0.0-be.794");
+    Assert(k1 == "bepinex" && v1 == "BepInEx" && mv1 == "6.0.0-be.794", "BepInEx token parse failed");
+    var (k2, v2, _) = ModManifestService.ParseReferenceToken("github:https://github.com/baixiaoxiao831/LC2-ModSettings");
+    Assert(k2 == "github" && v2 == "baixiaoxiao831/LC2-ModSettings", "GitHub token parse failed");
+    var (k3, v3, _) = ModManifestService.ParseReferenceToken("nexus:28");
+    Assert(k3 == "nexus" && v3 == "28", "Nexus token parse failed");
+
+    // Store classification honors manifest
+    var onlineMod = new OnlineModInfo { GitHubRepo = "owner/sample", Name = "Anything", Summary = "Random", Manifest = parsed };
+    var cats = ModCatalogService.ClassifyCategories(onlineMod);
+    Assert(cats.Contains(OnlineModCategory.HudUi) && cats.Contains(OnlineModCategory.CoopSafe) && !cats.Contains(OnlineModCategory.Gameplay),
+        "Manifest categories should override heuristics");
+    Assert(ModCatalogService.IsCoopSafeClientOnly(onlineMod), "Manifest coopSafe=true should be honored");
+
+    // Import zip containing lc2mod.json
+    var gameDir = CreateMockGameDir(tempRoot, "ManifestGame");
+    var bepDir = Path.Combine(gameDir, "BepInEx", "core");
+    Directory.CreateDirectory(bepDir);
+    File.WriteAllText(Path.Combine(gameDir, "winhttp.dll"), "WINHTTP");
+    File.WriteAllText(Path.Combine(gameDir, "doorstop_config.ini"), "enabled=true");
+
+    var zip1 = Path.Combine(tempRoot, "sample_hud.zip");
+    using (var zip = ZipFile.Open(zip1, ZipArchiveMode.Create))
+    {
+        AddZipText(zip, "lc2mod.json", sampleJson);
+        AddZipText(zip, "BepInEx/plugins/SampleHud/SampleHud.dll", "FAKE_DLL");
+    }
+    var zip2 = Path.Combine(tempRoot, "conflict_mod.zip");
+    using (var zip = ZipFile.Open(zip2, ZipArchiveMode.Create))
+    {
+        AddZipText(zip, "lc2mod.json", "{\"schema\":1,\"id\":\"author.ConflictingMod\",\"name\":\"Conflicting Mod\"}");
+        AddZipText(zip, "BepInEx/plugins/ConflictingMod/ConflictingMod.dll", "FAKE_DLL_2");
+    }
+
+    var settings = new AppSettings { GameDirectory = gameDir };
+    var out1 = PluginManagerService.ImportPackageWithTracking(zip1, gameDir, settings, null);
+    var out2 = PluginManagerService.ImportPackageWithTracking(zip2, gameDir, settings, null);
+    Assert(out1.Record?.Manifest?.Id == "author.SampleHud", "Installed record should carry lc2mod.json manifest");
+    Assert(out1.Record!.Name == "示例 HUD 面板", "Record name should use manifest name_zh");
+    Assert(out2.Record?.Manifest?.Id == "author.ConflictingMod", "Second record manifest missing");
+
+    // Config overrides
+    var installedManifests = ModManifestService.ScanInstalledManifests(gameDir, settings.InstalledMods);
+    CfgTranslationService.LoadManifestOverrides(installedManifests);
+    Assert(CfgTranslationService.GetFriendlyConfigTitle("author.samplehud.cfg", settings.InstalledMods, true) == "示例 HUD 面板",
+        "Manifest configFile friendly title failed");
+    Assert(CfgTranslationService.GetSectionDisplay("SampleSec", true).Contains("示例分区"),
+        "Manifest section label override failed");
+    Assert(CfgTranslationService.GetKeyDisplay("SampleSec", "EnableBar", true).Contains("开启示例条"),
+        "Manifest key label override failed");
+    Assert(CfgTranslationService.GetDescriptionDisplay("SampleSec", "EnableBar", "Fallback", null, true) == "作者提供的中文说明",
+        "Manifest description override failed");
+    CfgTranslationService.LoadManifestOverrides(Array.Empty<Lc2ModManifest>());
+
+    // CompatibilityCheckService detects manifest conflict
+    var report = CompatibilityCheckService.Analyze(gameDir, settings, new List<OnlineModInfo> { onlineMod });
+    Assert(report.Issues.Any(i => i.Category == "清单冲突" && i.Title.Contains("Conflicting Mod")),
+        "Compatibility check should report manifest-declared conflict");
+}
+
+static void TestRemoteRegistryParsingAndFallback(string tempRoot)
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    string? registryPath = null;
+    for (int i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
+    {
+        var candidate = Path.Combine(dir.FullName, "registry", "mods.json");
+        if (File.Exists(candidate)) { registryPath = candidate; break; }
+    }
+    Assert(registryPath != null, "Could not locate repository registry/mods.json");
+
+    var repoJson = File.ReadAllText(registryPath!);
+    var mods = RegistryService.ParseRegistryJson(repoJson);
+    Assert(mods.Count >= 6, $"Expected >= 6 mods in registry/mods.json, got {mods.Count}");
+    Assert(mods.Any(m => m.RepoSlug.Equals("greenhat616/LostCastle2CrispFont", StringComparison.OrdinalIgnoreCase)),
+        "CrispChineseFont should be listed in registry/mods.json");
+    Assert(mods.All(m => GitHubModService.NormalizeRepoSlug(m.RepoSlug) == m.RepoSlug),
+        "All registry slugs must be normalized owner/repo");
+
+    // Fallback: unreachable URL -> local cache
+    var cacheFile = Path.Combine(tempRoot, "registry_cache.json");
+    File.WriteAllText(cacheFile, """
+        {
+          "schema": 1,
+          "mods": [{ "repo": "cacheowner/cacherepo", "name": "Cached Mod", "categories": ["hud"], "coopSafe": true }]
+        }
+        """);
+    var (cachedList, cacheSrc) = RegistryService.FetchEffectiveRegistryAsync(
+        cacheFile,
+        GitHubModService.BuiltInLc2Repos,
+        registryUrl: "http://127.0.0.1:1/nonexistent.json").GetAwaiter().GetResult();
+    Assert(cacheSrc == "cache" && cachedList.Count == 1 && cachedList[0].RepoSlug == "cacheowner/cacherepo",
+        $"Expected cache fallback, got source={cacheSrc}, count={cachedList.Count}");
+
+    // Fallback: unreachable URL + missing cache -> built-in
+    var (builtinList, builtinSrc) = RegistryService.FetchEffectiveRegistryAsync(
+        Path.Combine(tempRoot, "missing_cache.json"),
+        GitHubModService.BuiltInLc2Repos,
+        registryUrl: "http://127.0.0.1:1/nonexistent.json").GetAwaiter().GetResult();
+    Assert(builtinSrc == "builtin" && builtinList.Count == GitHubModService.BuiltInLc2Repos.Count,
+        $"Expected builtin fallback, got source={builtinSrc}");
 }
 
 static void AddZipText(ZipArchive zip, string entryName, string content)

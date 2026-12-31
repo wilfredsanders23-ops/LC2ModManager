@@ -158,9 +158,87 @@ public static class CfgTranslationService
         ["Display.Scale"] = ("预览缩放倍率", "调整 LootLens 提示界面的显示大小，范围 0.75 到 1.35。")
     };
 
+    private static readonly object ManifestLock = new();
+    private static Dictionary<string, (string Zh, string En)> _manifestConfigTitles = new(StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, string> _manifestSections = new(StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, Lc2ConfigLabelManifest> _manifestEntries = new(StringComparer.OrdinalIgnoreCase);
+
+    public static void LoadManifestOverrides(IEnumerable<Lc2ModManifest>? manifests)
+    {
+        var titles = new Dictionary<string, (string Zh, string En)>(StringComparer.OrdinalIgnoreCase);
+        var sections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var entries = new Dictionary<string, Lc2ConfigLabelManifest>(StringComparer.OrdinalIgnoreCase);
+
+        if (manifests != null)
+        {
+            foreach (var m in manifests)
+            {
+                if (!string.IsNullOrWhiteSpace(m.ConfigFile))
+                {
+                    var cfgName = Path.GetFileName(m.ConfigFile.Trim());
+                    var zh = m.GetDisplayName(useChinese: true);
+                    var en = m.GetDisplayName(useChinese: false);
+                    if (!string.IsNullOrWhiteSpace(zh) || !string.IsNullOrWhiteSpace(en))
+                    {
+                        titles[cfgName] = (
+                            string.IsNullOrWhiteSpace(zh) ? en : zh,
+                            string.IsNullOrWhiteSpace(en) ? zh : en);
+                    }
+                }
+
+                if (m.ConfigSections != null)
+                {
+                    foreach (var kv in m.ConfigSections)
+                    {
+                        if (!string.IsNullOrWhiteSpace(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+                        {
+                            sections[kv.Key.Trim()] = kv.Value.Trim();
+                        }
+                    }
+                }
+
+                if (m.ConfigLabels != null)
+                {
+                    foreach (var kv in m.ConfigLabels)
+                    {
+                        if (!string.IsNullOrWhiteSpace(kv.Key) && kv.Value != null)
+                        {
+                            entries[kv.Key.Trim()] = kv.Value;
+                        }
+                    }
+                }
+            }
+        }
+
+        lock (ManifestLock)
+        {
+            _manifestConfigTitles = titles;
+            _manifestSections = sections;
+            _manifestEntries = entries;
+        }
+    }
+
+    private static bool TryGetManifestEntry(string sectionName, string key, out Lc2ConfigLabelManifest? label)
+    {
+        lock (ManifestLock)
+        {
+            if (_manifestEntries.TryGetValue($"{sectionName}.{key}", out label)) return true;
+            if (_manifestEntries.TryGetValue(key, out label)) return true;
+        }
+        label = null;
+        return false;
+    }
+
     public static string GetSectionDisplay(string sectionName, bool useChinese)
     {
         if (!useChinese) return $"[{sectionName}]";
+        lock (ManifestLock)
+        {
+            if (_manifestSections.TryGetValue(sectionName, out var mZh) && !string.IsNullOrWhiteSpace(mZh))
+            {
+                return $"[{sectionName}]  ·  {mZh}";
+            }
+        }
         if (SectionNames.TryGetValue(sectionName, out var zh))
         {
             return $"[{sectionName}]  ·  {zh}";
@@ -170,6 +248,12 @@ public static class CfgTranslationService
 
     public static string GetKeyDisplay(string sectionName, string key, bool useChinese)
     {
+        if (TryGetManifestEntry(sectionName, key, out var mEntry) && mEntry != null)
+        {
+            if (useChinese && !string.IsNullOrWhiteSpace(mEntry.Zh)) return $"{key}  ·  {mEntry.Zh.Trim()}";
+            if (!useChinese && !string.IsNullOrWhiteSpace(mEntry.En)) return $"{key}  ·  {mEntry.En.Trim()}";
+        }
+
         if (!useChinese) return key;
         if (EntryTranslations.TryGetValue($"{sectionName}.{key}", out var item) && !string.IsNullOrWhiteSpace(item.Label))
         {
@@ -185,6 +269,12 @@ public static class CfgTranslationService
         ModTranslationService? onlineTranslator,
         bool useChinese)
     {
+        if (TryGetManifestEntry(sectionName, key, out var mEntry) && mEntry != null)
+        {
+            if (useChinese && !string.IsNullOrWhiteSpace(mEntry.DescZh)) return mEntry.DescZh.Trim();
+            if (!useChinese && !string.IsNullOrWhiteSpace(mEntry.DescEn)) return mEntry.DescEn.Trim();
+        }
+
         if (!useChinese) return originalDesc;
 
         // Preserve any embedded Chinese note added by mod authors (e.g. Ethereal Toolbox notice in BepInEx.cfg)
@@ -218,6 +308,7 @@ public static class CfgTranslationService
         ModTranslationService onlineTranslator)
     {
         if (string.IsNullOrWhiteSpace(originalDesc)) return false;
+        if (TryGetManifestEntry(sectionName, key, out var mEntry) && mEntry != null && !string.IsNullOrWhiteSpace(mEntry.DescZh)) return false;
         if (EntryTranslations.ContainsKey($"{sectionName}.{key}")) return false;
         if (ModTranslationService.IsMostlyChinese(originalDesc)) return false;
         return onlineTranslator.NeedsRemoteTranslation(null, originalDesc);
@@ -241,6 +332,14 @@ public static class CfgTranslationService
         bool useChinese)
     {
         if (string.IsNullOrWhiteSpace(fileName)) return string.Empty;
+
+        lock (ManifestLock)
+        {
+            if (_manifestConfigTitles.TryGetValue(fileName, out var mMapped))
+            {
+                return useChinese ? mMapped.Zh : mMapped.En;
+            }
+        }
 
         if (FriendlyConfigTitles.TryGetValue(fileName, out var mapped))
         {

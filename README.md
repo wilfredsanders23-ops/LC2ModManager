@@ -11,7 +11,8 @@ A lightweight, source-available (non-commercial) mod manager for *Lost Castle 2*
 - **方案切换与 `LC2P:` 分享码**：保存多套启用清单，导出/导入分享码或 JSON 给好友快速同步联机配置。
 - **在线商店（Nexus Mods + GitHub）**：
   - 支持分类胶囊筛选（`界面/HUD`、`玩法/数值`、`联机安全`、`工具/前置`、`外观/材质`）、隐藏外语包/过旧 Mod、`近期热门` 排序与正倒序切换。
-  - GitHub 源免登录直下最新 Release；Nexus 源支持内置 WebView2 登录与监听下载自动安装。
+  - GitHub 源免登录直下最新 Release；支持远端社区清单 [`registry/mods.json`](registry/mods.json)（无需升级管理器即可同步新上架 Mod）；Nexus 源支持内置 WebView2 登录与监听下载自动安装。
+  - **Mod 作者零侵入接入（`lc2mod.json`）**：自动识别官方中英文名、简介、封面、分类标签、联机安全标记、前置依赖、互斥冲突与 Config 中英文说明，详见 [docs/MOD_AUTHOR_GUIDE.md](docs/MOD_AUTHOR_GUIDE.md)。
   - 右侧可拖宽 **Mod 详情抽屉**：查看完整 `简介 / README`、`更新日志` 与 `前置依赖` 状态。
 - **已安装页整理与兼容性检测**：默认已禁用沉底，支持批量启用/禁用/更新；自动检测依赖缺失、冲突组合、重复 DLL 及运行日志报错。
 - **可视化双语 Config 编辑器**：自动显示 Mod 中文/友好名，支持最近修改排序、分类折叠、图形化开关、未保存提醒、全部恢复默认及安全删除（移入 Windows 回收站）。
@@ -41,6 +42,12 @@ dotnet run --project tests\LC2ModManager.Tests\LC2ModManager.Tests.csproj
 ```
 
 打包产物位于 `release\` 目录。
+
+## 给 Mod 作者 / For Mod Authors
+
+只需在 Mod 压缩包或 GitHub 仓库根目录放置一份可选的 `lc2mod.json`，或通过 PR / Issue 向 [`registry/mods.json`](registry/mods.json) 提交仓库地址，即可零代码接入 LC2 Mod Manager（`lc2mod.json` 格式本身可自由使用，不影响 Mod 自身开源协议）。
+
+完整字段说明与示例请见：[docs/MOD_AUTHOR_GUIDE.md](docs/MOD_AUTHOR_GUIDE.md)。
 
 ## 许可协议、合规与免责声明 / License, Compliance & Disclaimer
 

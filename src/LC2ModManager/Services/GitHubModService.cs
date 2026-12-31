@@ -12,7 +12,10 @@ public sealed record CuratedGitHubMod(
     string Author,
     string ChineseSummary,
     string EnglishSummary,
-    int? LinkedNexusModId = null);
+    int? LinkedNexusModId = null,
+    string? EnglishName = null,
+    IReadOnlyList<string>? Categories = null,
+    bool? CoopSafe = null);
 
 public static class GitHubModService
 {
@@ -21,20 +24,44 @@ public static class GitHubModService
         new("2231825198/-", "海克斯锻体 (GitHub 官方源)", "2231825198",
             "《失落城堡 2》海克斯锻体大型肉鸽扩展模组及附属模块的 GitHub 官方发布源（常比 N 网更早更新，免登录一键直下）。",
             "Official GitHub release source for Hextech Body Tempering and companion modules (often updated earlier than Nexus Mods).",
-            LinkedNexusModId: 28),
+            LinkedNexusModId: 28,
+            EnglishName: "Hextech Body Tempering (Official GitHub)",
+            Categories: new[] { "gameplay" },
+            CoopSafe: false),
         new("lawrenceujgk80-sketch/CastleSolo", "CastleSolo · 单人冒险辅助面板", "lawrenceujgk80-sketch",
             "《失落城堡 2》单人冒险辅助面板（BepInEx IL2CPP），提供单人局实用信息显示与辅助功能。",
-            "Lost Castle 2 solo adventure helper panel (BepInEx IL2CPP) with in-run utility info and stats."),
+            "Lost Castle 2 solo adventure helper panel (BepInEx IL2CPP) with in-run utility info and stats.",
+            EnglishName: "CastleSolo Helper Panel",
+            Categories: new[] { "gameplay", "hud" },
+            CoopSafe: false),
         new("Kagarinokirie1/LC2AutoWhirlwindMonitor", "双手武器自动旋风斩", "Kagarinokirie1",
             "《失落城堡 2》双手武器自动旋风斩 BepInEx 插件：自动完成二格蓄力、同帧预输入 J 与循环取消连招。",
-            "Two-handed weapon auto-whirlwind BepInEx plugin: automatic charge, same-frame J buffer and combo cancel loop."),
+            "Two-handed weapon auto-whirlwind BepInEx plugin: automatic charge, same-frame J buffer and combo cancel loop.",
+            EnglishName: "Auto Whirlwind Combo",
+            Categories: new[] { "gameplay" },
+            CoopSafe: false),
         new("lluu-frost/LC2-FreeRefresh", "LC2 FreeRefresh · 免费刷新", "lluu-frost",
             "《失落城堡 2》商店/奖励免费刷新 BepInEx 模组，支持免登录直接安装。",
-            "Lost Castle 2 free shop/reward refresh BepInEx mod with direct installation."),
+            "Lost Castle 2 free shop/reward refresh BepInEx mod with direct installation.",
+            EnglishName: "LC2 FreeRefresh",
+            Categories: new[] { "gameplay" },
+            CoopSafe: false),
         new("King1309773/LC2ArmorHud", "LC2 Armor HUD · 护甲层数显示", "King1309773",
             "《失落城堡 2》护甲层数实时 HUD 提示插件（BepInEx IL2CPP），清晰掌握当前护甲状态。",
-            "Lost Castle 2 armor stack HUD overlay plugin (BepInEx IL2CPP).")
+            "Lost Castle 2 armor stack HUD overlay plugin (BepInEx IL2CPP).",
+            EnglishName: "LC2 Armor HUD",
+            Categories: new[] { "hud", "coop-safe" },
+            CoopSafe: true),
+        new("greenhat616/LostCastle2CrispFont", "CrispChineseFont · 高清中文字体渲染", "greenhat616",
+            "优化《失落城堡 2》中文字体渲染清晰度的 BepInEx 插件（仅客户端视觉优化，联机安全）。",
+            "Improves Chinese font rendering crispness in Lost Castle 2 (client-side visual only, co-op safe).",
+            EnglishName: "CrispChineseFont",
+            Categories: new[] { "visual", "coop-safe" },
+            CoopSafe: true)
     };
+
+    /// <summary>Effective curated list: prefers remote registry/mods.json, falls back to local cache and BuiltInLc2Repos.</summary>
+    public static IReadOnlyList<CuratedGitHubMod> CurrentCuratedRepos { get; private set; } = BuiltInLc2Repos;
 
     private static readonly Regex RepoSlugRegex = new(
         @"^(?:https?://(?:www\.)?github\.com/)?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/.*)?$",
@@ -171,21 +198,35 @@ public static class GitHubModService
         string repoSlug,
         GitHubReleaseInfo? release,
         CuratedGitHubMod? curated = null,
-        string? resolvedCoverUrl = null)
+        string? resolvedCoverUrl = null,
+        Lc2ModManifest? manifest = null)
     {
         var parts = repoSlug.Split('/', 2);
         var ownerFallback = parts.Length > 0 ? parts[0] : string.Empty;
         var repoFallback = parts.Length > 1 ? parts[1] : repoSlug;
+        bool useZh = !LocalizationService.IsEnglish;
 
-        string name = curated?.DisplayName
-            ?? (!string.IsNullOrWhiteSpace(release?.ReleaseName) ? release!.ReleaseName.Trim() : repoFallback);
+        string? manifestName = manifest?.GetDisplayName(useZh);
+        string name = !string.IsNullOrWhiteSpace(manifestName)
+            ? manifestName!
+            : (LocalizationService.IsEnglish && !string.IsNullOrWhiteSpace(curated?.EnglishName)
+                ? curated!.EnglishName!
+                : curated?.DisplayName
+                    ?? (!string.IsNullOrWhiteSpace(release?.ReleaseName) ? release!.ReleaseName.Trim() : repoFallback));
 
-        string author = !string.IsNullOrWhiteSpace(release?.Author)
-            ? release!.Author
-            : (curated?.Author ?? ownerFallback);
+        string author = !string.IsNullOrWhiteSpace(manifest?.Author)
+            ? manifest!.Author.Trim()
+            : (!string.IsNullOrWhiteSpace(release?.Author)
+                ? release!.Author
+                : (curated?.Author ?? ownerFallback));
 
+        string? manifestSummary = manifest?.GetDisplaySummary(useZh);
         string summary;
-        if (curated != null)
+        if (!string.IsNullOrWhiteSpace(manifestSummary))
+        {
+            summary = manifestSummary!;
+        }
+        else if (curated != null)
         {
             summary = LocalizationService.IsEnglish && !string.IsNullOrWhiteSpace(curated.EnglishSummary)
                 ? curated.EnglishSummary
@@ -207,6 +248,17 @@ public static class GitHubModService
                 $"GitHub repository {repoSlug} — direct release install without login.");
         }
 
+        // Synthesize lightweight metadata from registry entry if repository has no lc2mod.json yet
+        Lc2ModManifest? effectiveManifest = manifest;
+        if (effectiveManifest == null && curated != null && (curated.Categories is { Count: > 0 } || curated.CoopSafe.HasValue))
+        {
+            effectiveManifest = new Lc2ModManifest
+            {
+                Categories = curated.Categories?.ToList() ?? new List<string>(),
+                CoopSafe = curated.CoopSafe
+            };
+        }
+
         // Only use genuine mod/project screenshots — NEVER fall back to GitHub identicon avatars
         string coverUrl = !string.IsNullOrWhiteSpace(resolvedCoverUrl)
             ? resolvedCoverUrl!
@@ -217,26 +269,32 @@ public static class GitHubModService
             GitHubRepo = repoSlug,
             Name = name,
             Author = author,
-            Version = release?.TagName ?? string.Empty,
+            Version = release?.TagName ?? (!string.IsNullOrWhiteSpace(manifest?.Version) ? manifest!.Version : string.Empty),
             Summary = summary,
             PictureUrl = coverUrl,
             UpdatedAt = release?.PublishedAt ?? default,
             Downloads = release?.TotalDownloads ?? 0,
             ReleaseHtmlUrl = !string.IsNullOrWhiteSpace(release?.HtmlUrl) ? release!.HtmlUrl : GetRepoUrl(repoSlug),
             DirectDownloadUrl = release?.AssetDownloadUrl ?? string.Empty,
-            DirectAssetName = release?.AssetName ?? string.Empty
+            DirectAssetName = release?.AssetName ?? string.Empty,
+            Manifest = effectiveManifest
         };
     }
 
     public static async Task<List<OnlineModInfo>> FetchCatalogAsync(
         IEnumerable<string>? extraRepoSlugs = null,
+        string? registryCachePath = null,
         CancellationToken ct = default)
     {
-        var curatedMap = BuiltInLc2Repos.ToDictionary(c => c.RepoSlug, StringComparer.OrdinalIgnoreCase);
+        var (effectiveCurated, _) = await RegistryService.FetchEffectiveRegistryAsync(
+            registryCachePath, BuiltInLc2Repos, httpClient: Http, ct: ct);
+        CurrentCuratedRepos = effectiveCurated;
+
+        var curatedMap = effectiveCurated.ToDictionary(c => c.RepoSlug, StringComparer.OrdinalIgnoreCase);
         var orderedSlugs = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var c in BuiltInLc2Repos)
+        foreach (var c in effectiveCurated)
         {
             if (seen.Add(c.RepoSlug)) orderedSlugs.Add(c.RepoSlug);
         }
@@ -267,15 +325,17 @@ public static class GitHubModService
                 // Graceful fallback on network error, 404, or GitHub API rate limit
             }
 
-            string? coverUrl = null;
-            if (curated == null || !curated.LinkedNexusModId.HasValue)
+            var (manifest, manifestBranch) = await ModManifestService.TryFetchRemoteGitHubManifestAsync(Http, slug, ct);
+
+            string? coverUrl = ModManifestService.ResolveCoverUrl(manifest?.Cover, slug, manifestBranch);
+            if (string.IsNullOrWhiteSpace(coverUrl) && (curated == null || !curated.LinkedNexusModId.HasValue))
             {
                 coverUrl = await ResolveRepoCoverUrlAsync(slug, release?.Summary, ct);
             }
 
-            if (release != null || curated != null)
+            if (release != null || curated != null || manifest != null)
             {
-                result.Add(ToOnlineModInfo(slug, release, curated, coverUrl));
+                result.Add(ToOnlineModInfo(slug, release, curated, coverUrl, manifest));
             }
         }
 

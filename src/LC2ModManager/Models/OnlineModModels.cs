@@ -20,6 +20,7 @@ public sealed class OnlineModInfo
     public string ReleaseHtmlUrl { get; set; } = string.Empty;
     public string DirectDownloadUrl { get; set; } = string.Empty;
     public string DirectAssetName { get; set; } = string.Empty;
+    public Lc2ModManifest? Manifest { get; set; }
 }
 
 public sealed class OnlineModFile

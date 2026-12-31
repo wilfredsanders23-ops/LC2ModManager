@@ -192,9 +192,17 @@ public static class PluginManagerService
             RemoveManagedFiles(existingRecord, gameDir);
         }
 
-        var installedFilesRelativeToBepInEx = ext == ".dll"
-            ? InstallBareDll(filePath, gameDir)
-            : InstallModZip(filePath, gameDir);
+        Lc2ModManifest? packageManifest = null;
+        List<string> installedFilesRelativeToBepInEx;
+        if (ext == ".dll")
+        {
+            installedFilesRelativeToBepInEx = InstallBareDll(filePath, gameDir);
+            packageManifest = ModManifestService.FindAdjacentToPlugin(filePath);
+        }
+        else
+        {
+            (installedFilesRelativeToBepInEx, packageManifest) = InstallModZip(filePath, gameDir);
+        }
 
         if (installedFilesRelativeToBepInEx.Count == 0)
         {
@@ -247,6 +255,29 @@ public static class PluginManagerService
                     }
                     catch { }
                 }
+            }
+        }
+
+        if (packageManifest != null)
+        {
+            record.Manifest = packageManifest;
+            if (nexusMeta == null || string.IsNullOrWhiteSpace(record.Name))
+            {
+                var mName = packageManifest.GetDisplayName(useChinese: true);
+                if (!string.IsNullOrWhiteSpace(mName)) record.Name = mName;
+            }
+            if (string.IsNullOrWhiteSpace(record.Author) && !string.IsNullOrWhiteSpace(packageManifest.Author))
+            {
+                record.Author = packageManifest.Author.Trim();
+            }
+            if ((string.IsNullOrWhiteSpace(record.Version) || record.Version == "1.0.0") && !string.IsNullOrWhiteSpace(packageManifest.Version))
+            {
+                record.Version = packageManifest.Version.Trim();
+            }
+            if (string.IsNullOrWhiteSpace(record.Summary))
+            {
+                var mSum = packageManifest.GetDisplaySummary(useChinese: true);
+                if (!string.IsNullOrWhiteSpace(mSum)) record.Summary = mSum;
             }
         }
 
@@ -320,7 +351,7 @@ public static class PluginManagerService
         return new List<string> { $"plugins/{fileName}" };
     }
 
-    private static List<string> InstallModZip(string zipPath, string gameDir)
+    private static (List<string> Files, Lc2ModManifest? Manifest) InstallModZip(string zipPath, string gameDir)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "LC2MM_mod_" + Guid.NewGuid().ToString("N"));
         try
@@ -329,6 +360,7 @@ public static class PluginManagerService
             ZipSafety.ExtractArchiveSafely(zipPath, tempDir);
 
             var root = ZipSafety.UnwrapSingleWrapperFolder(tempDir);
+            var manifest = ModManifestService.FindAndParseInDirectory(root);
             var bepInExDir = GetBepInExDir(gameDir);
             Directory.CreateDirectory(GetPluginsDir(gameDir));
             Directory.CreateDirectory(GetConfigDir(gameDir));
@@ -338,11 +370,11 @@ public static class PluginManagerService
 
             if (bepInExSub != null)
             {
-                return CopyStructuredSubDirs(bepInExSub, bepInExDir);
+                return (CopyStructuredSubDirs(bepInExSub, bepInExDir), manifest);
             }
             if (hasTopLevelSub)
             {
-                return CopyStructuredSubDirs(root, bepInExDir);
+                return (CopyStructuredSubDirs(root, bepInExDir), manifest);
             }
 
             var installed = new List<string>();
@@ -363,7 +395,7 @@ public static class PluginManagerService
                 File.Copy(srcFile, dest, true);
                 installed.Add(Path.GetRelativePath(bepInExDir, dest).Replace('\\', '/'));
             }
-            return installed;
+            return (installed, manifest);
         }
         finally
         {

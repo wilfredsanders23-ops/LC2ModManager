@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-31",
+  "mods": [
+    {
+      "repo": "2231825198/-",
+      "name": "海克斯锻体 (GitHub 官方源)",
+      "name_en": "Hextech Body Tempering (Official GitHub)",
+      "author": "2231825198",
+      "summary_zh": "《失落城堡 2》海克斯锻体大型肉鸽扩展模组及附属模块的 GitHub 官方发布源（常比 N 网更早更新，免登录一键直下）。",
+      "summary_en": "Official GitHub release source for Hextech Body Tempering and companion modules (often updated earlier than Nexus Mods).",
+      "linkedNexusModId": 28,
+      "categories": ["gameplay"],
+      "coopSafe": false
+    },
+    {
+      "repo": "lawrenceujgk80-sketch/CastleSolo",
+      "name": "CastleSolo · 单人冒险辅助面板",
+      "name_en": "CastleSolo Helper Panel",
+      "author": "lawrenceujgk80-sketch",
+      "summary_zh": "《失落城堡 2》单人冒险辅助面板（BepInEx IL2CPP），提供单人局实用信息显示与辅助功能。",
+      "summary_en": "Lost Castle 2 solo adventure helper panel (BepInEx IL2CPP) with in-run utility info and stats.",
+      "categories": ["gameplay", "hud"],
+      "coopSafe": false
+    },
+    {
+      "repo": "Kagarinokirie1/LC2AutoWhirlwindMonitor",
+      "name": "双手武器自动旋风斩",
+      "name_en": "Auto Whirlwind Combo",
+      "author": "Kagarinokirie1",
+      "summary_zh": "《失落城堡 2》双手武器自动旋风斩 BepInEx 插件：自动完成二格蓄力、同帧预输入 J 与循环取消连招。",
+      "summary_en": "Two-handed weapon auto-whirlwind BepInEx plugin: automatic charge, same-frame J buffer and combo cancel loop.",
+      "categories": ["gameplay"],
+      "coopSafe": false
+    },
+    {
+      "repo": "lluu-frost/LC2-FreeRefresh",
+      "name": "LC2 FreeRefresh · 免费刷新",
+      "name_en": "LC2 FreeRefresh",
+      "author": "lluu-frost",
+      "summary_zh": "《失落城堡 2》商店/奖励免费刷新 BepInEx 模组，支持免登录直接安装。",
+      "summary_en": "Lost Castle 2 free shop/reward refresh BepInEx mod with direct installation.",
+      "categories": ["gameplay"],
+      "coopSafe": false
+    },
+    {
+      "repo": "King1309773/LC2ArmorHud",
+      "name": "LC2 Armor HUD · 护甲层数显示",
+      "name_en": "LC2 Armor HUD",
+      "author": "King1309773",
+      "summary_zh": "《失落城堡 2》护甲层数实时 HUD 提示插件（BepInEx IL2CPP），清晰掌握当前护甲状态。",
+      "summary_en": "Lost Castle 2 armor stack HUD overlay plugin (BepInEx IL2CPP).",
+      "categories": ["hud", "coop-safe"],
+      "coopSafe": true
+    },
+    {
+      "repo": "greenhat616/LostCastle2CrispFont",
+      "name": "CrispChineseFont · 高清中文字体渲染",
+      "name_en": "CrispChineseFont",
+      "author": "greenhat616",
+      "summary_zh": "优化《失落城堡 2》中文字体渲染清晰度的 BepInEx 插件（仅客户端视觉优化，联机安全）。",
+      "summary_en": "Improves Chinese font rendering crispness in Lost Castle 2 (client-side visual only, co-op safe).",
+      "categories": ["visual", "coop-safe"],
+      "coopSafe": true
+    }
+  ]
+}

@@ -89,6 +89,15 @@ public static class ModCatalogService
 
     public static bool IsGameplayMod(OnlineModInfo mod)
     {
+        if (mod.Manifest != null)
+        {
+            var tokens = mod.Manifest.GetAllCategoryTokens();
+            if (tokens.Count > 0)
+            {
+                return tokens.Contains("gameplay") || tokens.Contains("balance") || tokens.Contains("cheat");
+            }
+        }
+
         if (!mod.IsGitHub && GameplayNexusIds.Contains(mod.ModId)) return true;
         if (mod.IsGitHub && GameplayGitHubRepos.Contains(mod.GitHubRepo)) return true;
 
@@ -98,6 +107,14 @@ public static class ModCatalogService
 
     public static bool IsCoopSafeClientOnly(OnlineModInfo mod)
     {
+        if (mod.Manifest?.CoopSafe is bool declaredSafe) return declaredSafe;
+        if (mod.Manifest != null)
+        {
+            var tokens = mod.Manifest.GetAllCategoryTokens();
+            if (tokens.Contains("coop-safe") || tokens.Contains("coop") || tokens.Contains("multiplayer"))
+                return true;
+        }
+
         if (IsForeignLanguagePack(mod)) return false;
         if (!mod.IsGitHub && mod.ModId == 24) return false; // Special K external pack
         return !IsGameplayMod(mod);
@@ -106,6 +123,50 @@ public static class ModCatalogService
     public static HashSet<OnlineModCategory> ClassifyCategories(OnlineModInfo mod)
     {
         var cats = new HashSet<OnlineModCategory>();
+
+        if (mod.Manifest != null)
+        {
+            var tokens = mod.Manifest.GetAllCategoryTokens();
+            foreach (var tok in tokens)
+            {
+                switch (tok)
+                {
+                    case "hud":
+                    case "ui":
+                        cats.Add(OnlineModCategory.HudUi);
+                        break;
+                    case "gameplay":
+                    case "balance":
+                    case "cheat":
+                        cats.Add(OnlineModCategory.Gameplay);
+                        break;
+                    case "coop":
+                    case "coop-safe":
+                    case "multiplayer":
+                        cats.Add(OnlineModCategory.CoopSafe);
+                        break;
+                    case "tool":
+                    case "lib":
+                    case "library":
+                    case "framework":
+                        cats.Add(OnlineModCategory.ToolLib);
+                        break;
+                    case "visual":
+                    case "skin":
+                    case "font":
+                    case "audio":
+                    case "texture":
+                        cats.Add(OnlineModCategory.Visual);
+                        break;
+                }
+            }
+
+            if (mod.Manifest.CoopSafe == true) cats.Add(OnlineModCategory.CoopSafe);
+            else if (mod.Manifest.CoopSafe == false) cats.Remove(OnlineModCategory.CoopSafe);
+
+            if (cats.Count > 0) return cats;
+        }
+
         var blob = $"{mod.Name} {mod.Summary}".ToLowerInvariant();
 
         if (IsGameplayMod(mod)) cats.Add(OnlineModCategory.Gameplay);
@@ -247,7 +308,104 @@ public static class ModCatalogService
             });
         }
 
-        // 3. PE [BepInDependency] inspection for installed plugins
+        // 3. Manifest-declared dependencies (from lc2mod.json in catalog, tracked record, or adjacent plugin folder)
+        Lc2ModManifest? manifest = null;
+        if (!string.IsNullOrWhiteSpace(gitHubRepo))
+        {
+            manifest = catalog.FirstOrDefault(m =>
+                string.Equals(m.GitHubRepo, gitHubRepo, StringComparison.OrdinalIgnoreCase))?.Manifest
+                ?? settings.InstalledMods.FirstOrDefault(r =>
+                string.Equals(r.GitHubRepo, gitHubRepo, StringComparison.OrdinalIgnoreCase))?.Manifest;
+        }
+        if (manifest == null && nexusModId.HasValue)
+        {
+            manifest = catalog.FirstOrDefault(m => !m.IsGitHub && m.ModId == nexusModId.Value)?.Manifest
+                ?? settings.InstalledMods.FirstOrDefault(r => r.NexusModId == nexusModId.Value)?.Manifest;
+        }
+        if (manifest == null && !string.IsNullOrWhiteSpace(pluginFilePath))
+        {
+            manifest = ModManifestService.FindAdjacentToPlugin(pluginFilePath);
+        }
+
+        if (manifest?.Dependencies != null && manifest.Dependencies.Count > 0)
+        {
+            foreach (var rawDep in manifest.Dependencies)
+            {
+                var (kind, val, minVer) = ModManifestService.ParseReferenceToken(rawDep);
+                if (string.IsNullOrWhiteSpace(val)) continue;
+
+                if (kind == "bepinex")
+                {
+                    var bepItem = items.FirstOrDefault(i => i.ActionTarget == "BepInEx" || i.Name.StartsWith("BepInEx", StringComparison.OrdinalIgnoreCase));
+                    if (bepItem != null && !string.IsNullOrWhiteSpace(minVer) && !bepItem.Detail.Contains(minVer, StringComparison.OrdinalIgnoreCase))
+                    {
+                        bepItem.Detail += LocalizationService.T($"（建议 ≥ {minVer}）", $" (recommended >= {minVer})");
+                    }
+                    continue;
+                }
+
+                if (kind == "github")
+                {
+                    if (items.Any(i => i.ActionTarget.Equals(val, StringComparison.OrdinalIgnoreCase) || i.Name.Equals(val, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
+                    bool installed = settings.InstalledMods.Any(r =>
+                        string.Equals(r.GitHubRepo, val, StringComparison.OrdinalIgnoreCase))
+                        || plugins.Any(p => p.RelativeKey.Contains(val.Split('/').Last(), StringComparison.OrdinalIgnoreCase));
+
+                    items.Add(new ModDependencyItem
+                    {
+                        Name = val,
+                        Detail = installed
+                            ? LocalizationService.T("已安装该 GitHub 依赖模组（来自 lc2mod.json）", "GitHub dependency installed (from lc2mod.json)")
+                            : LocalizationService.T("作者声明的前置依赖（GitHub 源，可一键直装）", "Declared dependency (GitHub release)"),
+                        IsInstalled = installed,
+                        ActionTargetType = installed ? "None" : "GitHub",
+                        ActionTarget = val
+                    });
+                    continue;
+                }
+
+                if (kind == "nexus" && int.TryParse(val, out var nxId))
+                {
+                    if (items.Any(i => i.ActionTarget == val)) continue;
+                    bool installed = isModInstalled(nxId);
+                    var catMod = catalog.FirstOrDefault(m => !m.IsGitHub && m.ModId == nxId);
+                    items.Add(new ModDependencyItem
+                    {
+                        Name = catMod?.Name ?? $"Nexus #{nxId}",
+                        Detail = installed
+                            ? LocalizationService.T("已安装该 Nexus 依赖模组（来自 lc2mod.json）", "Nexus dependency installed (from lc2mod.json)")
+                            : LocalizationService.T("作者声明的前置依赖（Nexus 源）", "Declared dependency (Nexus Mods)"),
+                        IsInstalled = installed,
+                        ActionTargetType = installed ? "None" : "Nexus",
+                        ActionTarget = val
+                    });
+                    continue;
+                }
+
+                if (!items.Any(i => i.Name.Equals(val, StringComparison.OrdinalIgnoreCase)))
+                {
+                    bool found = plugins.Any(p =>
+                        p.Enabled &&
+                        (p.RelativeKey.Contains(val, StringComparison.OrdinalIgnoreCase) ||
+                         CompatibilityCheckService.InspectAssembly(p.FullPath, p.RelativeKey, p.Enabled)
+                             .BepInPlugins.Any(pl => pl.Guid.Equals(val, StringComparison.OrdinalIgnoreCase))));
+
+                    items.Add(new ModDependencyItem
+                    {
+                        Name = val,
+                        Detail = found
+                            ? LocalizationService.T("已检测到匹配的依赖插件（来自 lc2mod.json）", "Matching dependency enabled (from lc2mod.json)")
+                            : LocalizationService.T("作者在 lc2mod.json 声明的前置依赖", "Dependency declared in lc2mod.json"),
+                        IsInstalled = found,
+                        ActionTargetType = "None"
+                    });
+                }
+            }
+        }
+
+        // 4. PE [BepInDependency] inspection for installed plugins
         if (!string.IsNullOrWhiteSpace(pluginFilePath) && File.Exists(pluginFilePath))
         {
             var insp = CompatibilityCheckService.InspectAssembly(pluginFilePath, Path.GetFileName(pluginFilePath), true);

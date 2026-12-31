@@ -16,6 +16,7 @@ TestResults/
 # Runtime / user data (never commit personal state)
 state.json
 translations.json
+registry_cache.json
 thumbs/
 mod_cache/
 webview2_profile/

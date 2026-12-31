@@ -99,6 +99,9 @@ public static class CompatibilityCheckService
             enabledPlugins, disabledPlugins, settings, catalogList);
         CheckKnownModRules(enabledModIdToName, disabledModIdToTargetKey, report);
 
+        // 4b. Author-declared rules from lc2mod.json manifests
+        CheckManifestRules(gameDir, enabledPlugins, disabledPlugins, settings, report);
+
         // 5. Stale / outdated mod risk check
         CheckStaleMods(gameDir, enabledPlugins, settings, catalogMap, report);
 
@@ -579,6 +582,163 @@ public static class CompatibilityCheckService
                 Suggestion = "请保留最新版本，禁用或卸载其余重复文件。",
                 AffectedMods = paths
             });
+        }
+    }
+
+    private static void CheckManifestRules(
+        string gameDir,
+        List<PluginModItem> enabledPlugins,
+        List<PluginModItem> disabledPlugins,
+        AppSettings settings,
+        CompatibilityReport report)
+    {
+        var enabledKeys = new HashSet<string>(enabledPlugins.Select(p => p.RelativeKey), StringComparer.OrdinalIgnoreCase);
+        var disabledKeys = new HashSet<string>(disabledPlugins.Select(p => p.RelativeKey), StringComparer.OrdinalIgnoreCase);
+
+        var enabledSources = new List<(string DisplayName, Lc2ModManifest Manifest, string? DisableTarget)>();
+        var seenManifestIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rec in settings.InstalledMods)
+        {
+            if (rec.Manifest == null) continue;
+            bool isEnabled = rec.PluginKeys.Count > 0
+                ? rec.PluginKeys.Any(k => enabledKeys.Contains(k))
+                : true;
+            if (!isEnabled) continue;
+
+            var name = !string.IsNullOrWhiteSpace(rec.Name) ? rec.Name : rec.Manifest.GetDisplayName(true);
+            if (string.IsNullOrWhiteSpace(name)) name = rec.Manifest.Id;
+            enabledSources.Add((name, rec.Manifest, "rec:" + rec.Id));
+            if (!string.IsNullOrWhiteSpace(rec.Manifest.Id)) seenManifestIds.Add(rec.Manifest.Id);
+        }
+
+        // Also scan loose lc2mod.json files beside enabled plugins
+        foreach (var plugin in enabledPlugins)
+        {
+            var m = ModManifestService.FindAdjacentToPlugin(plugin.FullPath);
+            if (m == null) continue;
+            if (!string.IsNullOrWhiteSpace(m.Id) && !seenManifestIds.Add(m.Id)) continue;
+            var name = m.GetDisplayName(true);
+            if (string.IsNullOrWhiteSpace(name)) name = plugin.DisplayName;
+            enabledSources.Add((name, m, plugin.RelativeKey));
+        }
+
+        bool MatchesRef(string kind, string val, bool enabledOnly, out string matchedName, out string? matchedDisableTarget)
+        {
+            matchedName = val;
+            matchedDisableTarget = null;
+
+            foreach (var rec in settings.InstalledMods)
+            {
+                bool recEnabled = rec.PluginKeys.Any(k => enabledKeys.Contains(k));
+                bool recDisabled = !recEnabled && rec.PluginKeys.Any(k => disabledKeys.Contains(k));
+                if (enabledOnly ? !recEnabled : !recDisabled) continue;
+
+                bool hit = false;
+                if (kind == "nexus" && int.TryParse(val, out var nxId) && rec.NexusModId == nxId) hit = true;
+                else if (kind == "github" && string.Equals(rec.GitHubRepo, val, StringComparison.OrdinalIgnoreCase)) hit = true;
+                else if (kind == "guid")
+                {
+                    if (rec.Manifest != null && string.Equals(rec.Manifest.Id, val, StringComparison.OrdinalIgnoreCase)) hit = true;
+                    else if (rec.PluginKeys.Any(k => k.Contains(val, StringComparison.OrdinalIgnoreCase))) hit = true;
+                    else if (string.Equals(rec.Name, val, StringComparison.OrdinalIgnoreCase)) hit = true;
+                }
+
+                if (hit)
+                {
+                    matchedName = !string.IsNullOrWhiteSpace(rec.Name) ? rec.Name : val;
+                    matchedDisableTarget = "rec:" + rec.Id;
+                    return true;
+                }
+            }
+
+            if (kind == "guid")
+            {
+                var pool = enabledOnly ? enabledPlugins : disabledPlugins;
+                var hitPlugin = pool.FirstOrDefault(p =>
+                    p.RelativeKey.Contains(val, StringComparison.OrdinalIgnoreCase) ||
+                    p.DisplayName.Equals(val, StringComparison.OrdinalIgnoreCase));
+                if (hitPlugin != null)
+                {
+                    matchedName = hitPlugin.DisplayName;
+                    matchedDisableTarget = hitPlugin.RelativeKey;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        foreach (var (ownerName, manifest, _) in enabledSources)
+        {
+            // Conflicts declared in lc2mod.json
+            if (manifest.Conflicts != null)
+            {
+                foreach (var raw in manifest.Conflicts)
+                {
+                    var (kind, val, _) = ModManifestService.ParseReferenceToken(raw);
+                    if (string.IsNullOrWhiteSpace(val)) continue;
+                    if (kind == "guid" && !string.IsNullOrWhiteSpace(manifest.Id) &&
+                        string.Equals(manifest.Id, val, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (MatchesRef(kind, val, enabledOnly: true, out var targetName, out var targetDisable))
+                    {
+                        report.Issues.Add(new CompatibilityIssue
+                        {
+                            Severity = CompatibilitySeverity.Warning,
+                            Category = "清单冲突",
+                            Title = $"「{ownerName}」与「{targetName}」存在作者声明的冲突",
+                            Detail = $"「{ownerName}」在 lc2mod.json 中声明与 {raw} 互斥，同时启用可能导致功能异常或崩溃。",
+                            Suggestion = $"建议禁用「{targetName}」或「{ownerName}」中的其中一个。",
+                            AffectedMods = new List<string> { ownerName, targetName },
+                            QuickActionKind = string.IsNullOrEmpty(targetDisable) ? CompatibilityQuickActionKind.None : CompatibilityQuickActionKind.DisableMod,
+                            QuickActionLabel = $"禁用 {targetName}",
+                            QuickActionTarget = targetDisable ?? string.Empty
+                        });
+                    }
+                }
+            }
+
+            // Missing dependencies declared in lc2mod.json
+            if (manifest.Dependencies != null)
+            {
+                foreach (var raw in manifest.Dependencies)
+                {
+                    var (kind, val, _) = ModManifestService.ParseReferenceToken(raw);
+                    if (string.IsNullOrWhiteSpace(val) || kind == "bepinex") continue;
+
+                    if (MatchesRef(kind, val, enabledOnly: true, out _, out _)) continue;
+
+                    if (MatchesRef(kind, val, enabledOnly: false, out var disName, out var disTarget))
+                    {
+                        report.Issues.Add(new CompatibilityIssue
+                        {
+                            Severity = CompatibilitySeverity.Warning,
+                            Category = "依赖关系",
+                            Title = $"「{ownerName}」的依赖「{disName}」当前已禁用",
+                            Detail = $"「{ownerName}」在 lc2mod.json 中声明需要 {raw}，检测到已安装但未启用。",
+                            Suggestion = $"请重新启用「{disName}」。",
+                            AffectedMods = new List<string> { ownerName, disName },
+                            QuickActionKind = string.IsNullOrEmpty(disTarget) ? CompatibilityQuickActionKind.None : CompatibilityQuickActionKind.EnableMod,
+                            QuickActionLabel = $"启用 {disName}",
+                            QuickActionTarget = disTarget ?? string.Empty
+                        });
+                    }
+                    else
+                    {
+                        report.Issues.Add(new CompatibilityIssue
+                        {
+                            Severity = CompatibilitySeverity.Warning,
+                            Category = "依赖关系",
+                            Title = $"「{ownerName}」缺少声明的前置依赖：{val}",
+                            Detail = $"「{ownerName}」在 lc2mod.json 中声明需要 {raw}，当前未在游戏目录中检测到。",
+                            Suggestion = "请在在线商店查看详情抽屉的「前置依赖」页并安装该依赖。",
+                            AffectedMods = new List<string> { ownerName }
+                        });
+                    }
+                }
+            }
         }
     }
 
