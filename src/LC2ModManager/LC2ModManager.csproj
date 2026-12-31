@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>LC2ModManager</AssemblyName>
+    <RootNamespace>LC2ModManager</RootNamespace>
+    <Version>2.7.1</Version>
+    <Product>LC2 Mod Manager</Product>
+    <Authors>wilfredsanders23-ops</Authors>
+    <Copyright>Copyright (c) 2026 wilfredsanders23-ops</Copyright>
+    <Description>Lost Castle 2 Mod Manager - Profiles, Vanilla/Modded Launcher, Config Editor &amp; Log Viewer</Description>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
+    <PackageReference Include="SharpCompress" Version="0.48.0" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+</Project>

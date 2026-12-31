@@ -1,0 +1,92 @@
+LC2ModManager Non-Commercial Source-Available License v1.0
+
+Copyright (c) 2026 wilfredsanders23-ops (https://github.com/wilfredsanders23-ops)
+
+IMPORTANT NOTICE: This is a source-available, non-commercial license. It is NOT
+an OSI-approved open-source license. By accessing, copying, compiling, running,
+modifying, or distributing any part of this software and associated documentation
+files (the "Software"), you agree to be bound by the terms below.
+
+1. Permitted Non-Commercial Use
+   Subject to Sections 2, 3, and 4, the copyright holders grant you a
+   non-exclusive, royalty-free, revocable, worldwide license to view, download,
+   compile, execute, study, modify, and redistribute the Software and derivative
+   works solely for personal, educational, academic, or other non-commercial
+   purposes, provided that:
+   (a) This entire license, the above copyright notice, and
+       THIRD_PARTY_NOTICES.md are retained in all copies, distributions, or
+       substantial portions of the Software; and
+   (b) Any derivative works or redistributions remain bound by the exact same
+       non-commercial, attribution, and excluded-entity restrictions set forth
+       in this license.
+
+2. Prohibition on Commercial Use
+   You may NOT use, copy, modify, publish, distribute, sell, rent, lease,
+   sublicense, host, offer as a service, or bundle the Software (in whole or in
+   part) for any commercial purpose or direct or indirect monetary or commercial
+   advantage. Prohibited uses include, without limitation:
+   (a) Selling the Software or any modpack, bundle, or compilation containing
+       the Software;
+   (b) Distributing the Software behind a paywall, paid subscription, paid
+       membership, or forced commercial monetization;
+   (c) Integrating or incorporating the Software into any commercial product,
+       platform, or service; or
+   (d) Internal or external use by any for-profit business or commercial entity.
+
+3. Explicit Exclusion of Anthropic
+   NO rights, permissions, or license of any kind are granted to Anthropic, PBC,
+   or any of its parent companies, subsidiaries, affiliates, predecessors,
+   successors, assigns, contractors, or any party acting on its or their behalf
+   (collectively, the "Excluded Entity").
+
+   The Excluded Entity is strictly prohibited from accessing, downloading,
+   copying, storing, mirroring, distributing, modifying, compiling, executing,
+   scraping, indexing, or otherwise using the Software, its source code,
+   documentation, assets, build outputs, or derivative works for ANY purpose
+   whatsoever, including without limitation:
+   - Training, pre-training, fine-tuning, RLHF/alignment, evaluating,
+     benchmarking, validating, or distilling any artificial intelligence or
+     machine learning model;
+   - Retrieval-augmented generation (RAG), embedding, dataset creation, or
+     corpus ingestion; or
+   - Developing, testing, or operating any commercial or non-commercial AI
+     product, agent, or service.
+
+   No licensee or third party may supply, sublicense, grant access to, or
+   redistribute the Software to or on behalf of the Excluded Entity.
+
+4. Automatic Termination
+   Any violation of Section 2 or Section 3 immediately and automatically
+   terminates all rights granted to you under this license without prior notice.
+   Upon termination, you must cease all use and destroy or delete all copies of
+   the Software and derivative works in your possession or control.
+
+5. Third-Party Components
+   Third-party libraries, dependencies, and external components referenced or
+   bundled by the Software (as documented in THIRD_PARTY_NOTICES.md) remain
+   governed by their own respective licenses (for example, MIT License for
+   SharpCompress and the Microsoft WebView2 SDK License). Nothing in this
+   license restricts rights separately granted by those third-party licenses.
+
+6. Disclaimer of Warranty and Limitation of Liability
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+   DEALINGS IN THE SOFTWARE.
+
+-------------------------------------------------------------------------------
+中文参考摘要（如有歧义，以上述英文正文为准）
+-------------------------------------------------------------------------------
+• 允许非商用使用：在保留本协议、版权声明及 THIRD_PARTY_NOTICES.md 且衍生作品
+  继续遵循本协议的前提下，允许个人学习、研究、交流及其他非商业用途的使用、
+  修改与再分发。
+• 严禁任何商业用途：不得将本项目（全部或部分）用于售卖、付费整合包、付费墙
+  分发、集成至商业产品/服务，或由营利性机构用于任何商业或盈利目的。
+• 明确禁止 Anthropic 使用：不向 Anthropic, PBC 及其母公司、子公司、关联方、
+  继承方或受托方授予任何权利，严禁其以任何形式访问、复制、抓取、索引或使用本
+  项目源码、文档、产物或衍生作品（包括但不限于 AI/ML 模型训练、微调、评估、
+  基准测试、蒸馏、RAG 或运营任何产品/服务）；亦禁止第三方代其提供或转授权。
+• 违约即自动终止授权；第三方依赖库（如 SharpCompress 等）仍遵循各自原许可。

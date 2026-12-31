@@ -1,0 +1,23 @@
+# Build outputs
+bin/
+obj/
+publish/
+release/
+TestResults/
+
+# IDE / Editor
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+
+# Runtime / user data (never commit personal state)
+state.json
+translations.json
+thumbs/
+mod_cache/
+webview2_profile/
+*.log
+*.bak
